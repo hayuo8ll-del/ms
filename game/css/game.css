@@ -15,7 +15,7 @@
   --magenta: #ff3d9a;
   --amber: #ffd23d;
   --line: rgba(120, 160, 220, .22);
-  --panel: rgba(10, 14, 30, .82);
+  --panel: rgba(9, 10, 28, .74);
   --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo",
           system-ui, -apple-system, sans-serif;
   --ease: cubic-bezier(.22, 1, .36, 1);
@@ -99,8 +99,20 @@ html, body {
   text-align: center;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .55), 0 0 0 1px rgba(53, 232, 255, .05) inset;
   animation: rise .34s var(--ease) both;
+  position: relative;
+}
+/* パネル上端のネオンの線（シアン → マゼンタ） */
+.panel::before {
+  content: "";
+  position: absolute;
+  left: 22px; right: 22px; top: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--cyan) 20%, var(--magenta) 80%, transparent);
+  box-shadow: 0 0 12px rgba(255, 61, 154, .55);
+  pointer-events: none;
 }
 @keyframes rise {
   from { opacity: 0; transform: translate3d(0, 22px, 0) scale(.97); }
@@ -113,12 +125,20 @@ html, body {
   font-weight: 800;
   letter-spacing: .14em;
   line-height: 1;
-  background: linear-gradient(180deg, #ffffff 0%, var(--cyan) 55%, var(--magenta) 130%);
+  font-style: italic;
+  background: linear-gradient(180deg, #ffffff 0%, #ffffff 30%, var(--cyan) 62%, var(--magenta) 112%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  /* メニューは DOM なので filter を使ってよい（canvas の描画ループとは無関係） */
+  filter: drop-shadow(0 0 10px rgba(53, 232, 255, .55)) drop-shadow(0 0 26px rgba(255, 61, 154, .35));
+  animation: logoGlow 3.2s ease-in-out infinite;
 }
-.tagline { margin: 10px 0 0; color: var(--ink-soft); font-size: 14px; letter-spacing: .1em; }
+@keyframes logoGlow {
+  0%, 100% { filter: drop-shadow(0 0 10px rgba(53, 232, 255, .55)) drop-shadow(0 0 26px rgba(255, 61, 154, .35)); }
+  50%      { filter: drop-shadow(0 0 14px rgba(53, 232, 255, .8)) drop-shadow(0 0 34px rgba(255, 61, 154, .5)); }
+}
+.tagline { margin: 10px 0 0; color: var(--ink-soft); font-size: 13px; letter-spacing: .32em; }
 .headline { margin: 0 0 4px; font-size: 26px; font-weight: 800; letter-spacing: .06em; }
 
 .score-big {
@@ -291,5 +311,6 @@ html, body {
 
 @media (prefers-reduced-motion: reduce) {
   .panel { animation: none; }
+  .logo { animation: none; }
   .btn { transition: none; }
 }

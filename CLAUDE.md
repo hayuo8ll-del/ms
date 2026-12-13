@@ -147,7 +147,7 @@ game/js/core.js      G namespace, math, seeded RNG, storage, Web Audio, input
 game/js/world.js     the simulation — DOM-free, deterministic
 game/js/render.js    canvas drawing, parallax, trail, particles, shake, HUD
 game/js/game.js      fixed-step loop, pause/resume, screens, boot, SW registration
-game/sw.js           CACHE = "ms-game-v2"
+game/sw.js           CACHE = "ms-game-v3"
 scripts/test-game.mjs        simulation tests (not published)
 scripts/build-game-icons.mjs SVG → PNG rasterizer (not published)
 ```
@@ -191,6 +191,17 @@ in Node.
   `draw()`; DPR capped at 2 (iPhone Pro reports 3 = 2.25× the fill rate); a
   fixed particle pool with swap-and-pop. Frame time is sampled and drops
   `quality` to .75 once if it stays above 1.25× budget for 2s.
+  Look: synthwave neon — nebula + vignette **baked into one full-resolution
+  image** on resize and blitted 1:1 (upscaling a half-res copy and a separate
+  vignette pass cost ~4.5ms/frame in software Chromium), mirrored city
+  silhouettes, perspective grids on floor/ceiling, accent colour per tier
+  (`TIER_COL`), obstacles with the corridor-facing edge brightest (that edge is
+  what kills you), additive (`"lighter"`) sprites/sparks/trail, shock rings and
+  speed streaks from fixed pools. Keep decoration darker than obstacles, and
+  never put an opaque overlay across the corridor during play (the LEVEL
+  banner is text-only for that reason). To compare cost, time `G.Render.draw`
+  in headless Chromium with a `getImageData(0,0,1,1)` after each call —
+  without it canvas work is deferred and the numbers are meaningless.
 - **Audio** is fully procedural Web Audio — zero binary assets, works offline.
   `AudioContext` is created inside the first `pointerdown` (iOS requirement) and
   resumed on return from background. **`navigator.vibrate` does not exist on iOS
@@ -219,7 +230,7 @@ in Node.
   so `draw()` still builds no strings.
 - **Adding or renaming a file under `game/` means updating `ASSETS` in
   `game/sw.js` AND bumping its `CACHE`** — same rule as the study app. Any edit
-  to a cached file needs the bump too (cache-first), currently `ms-game-v2`.
+  to a cached file needs the bump too (cache-first), currently `ms-game-v3`.
 - `game/icons/icon.svg` is geometry only (no `<text>`, so it rasterizes
   identically anywhere); regenerate the PNGs with
   `node scripts/build-game-icons.mjs`.

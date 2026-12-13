@@ -6,7 +6,7 @@
    ファイルを足す・名前を変えるときは ASSETS の更新と CACHE のバージョン上げを必ずセットで。
    キャッシュ名でまとめてバージョン管理しているので、片方だけだと
    新旧の JS が混ざった状態が残ってしまう。 */
-const CACHE = "ms-game-v2";
+const CACHE = "ms-game-v3";
 const ASSETS = [
   "./",
   "./index.html",
