@@ -383,6 +383,39 @@
     if (w.invuln > 0) w.invuln--;
   }
 
+  /* ポーズからの再開。無敵時間はシムの状態なので、リプレイにも同じ瞬間に入れる必要がある。
+     game.js は必ずこれを通して再開し、そのティックを記録する。 */
+  function resume(w) {
+    w.invuln = Math.max(w.invuln, C.INVULN_START);
+  }
+
+  /* ---------- リプレイ（ゴースト）----------
+     地形は シードだけで決まり、プレイヤーの操作に一切依存しない
+     （choosePending は w.curSurface＝パターン側の面しか見ない）。
+     だから「シード＋反転したティック＋再開したティック」だけで、
+     ベストのランを 1 ティックも違わずに もう一度走らせられる。
+     rec = { f: [反転が起きたティック], r: [resume した時点のティック] } いずれも昇順。 */
+  const GHOST_IN = { pressed: false, released: false, held: false };
+  function ghost(seed, rec) {
+    const w = reset(create(), seed);
+    return { w: w, rec: rec, fi: 0, ri: 0 };
+  }
+  function ghostStep(g) {
+    const w = g.w, f = g.rec.f, r = g.rec.r;
+    if (w.dead) { step(w, null); return; }
+    while (g.ri < r.length && r[g.ri] <= w.tick) {
+      if (r[g.ri] === w.tick) resume(w);
+      g.ri++;
+    }
+    let pressed = false;
+    while (g.fi < f.length && f[g.fi] <= w.tick + 1) {
+      if (f[g.fi] === w.tick + 1) pressed = true;
+      g.fi++;
+    }
+    GHOST_IN.pressed = pressed;
+    step(w, GHOST_IN);
+  }
+
   /* テスト用：ワールド状態の指紋。決定性の検証に使う。 */
   function hash(w) {
     let h = 2166136261;
@@ -407,6 +440,9 @@
     reset: reset,
     step: step,
     hash: hash,
+    resume: resume,
+    ghost: ghost,
+    ghostStep: ghostStep,
     multOf: multOf,
     switchDist: switchDist,
     maxMult: C.MULT_MAX,

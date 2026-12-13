@@ -397,6 +397,75 @@ section("8. 保存データの移行（migrate）");
   ok("スキーマ番号が更新される", M({ v: 0 }).v === G.Store.SCHEMA);
 }
 
+/* ---------- 9. リプレイ（ゴースト） ---------- */
+section("9. リプレイ（シード＋入力記録だけでランが再現できる）");
+{
+  /* 本番と同じ記録の取り方：step 後に evFlip を見てティックを積む／
+     ポーズ再開は resume() を呼んだ時点のティックを積む */
+  function recordRun(seed, ticks, pressFn, resumeAt) {
+    const w = W.create(); W.reset(w, seed);
+    const rec = { f: [], r: [] };
+    const input = { pressed: false, released: false, held: false };
+    for (let t = 0; t < ticks && !w.dead; t++) {
+      if (resumeAt.indexOf(w.tick) >= 0) { W.resume(w); rec.r.push(w.tick); }
+      input.pressed = pressFn(t);
+      W.step(w, input);
+      if (w.evFlip) rec.f.push(w.tick);
+    }
+    return { w, rec };
+  }
+  let allSame = true, deathsMatch = true, n = 0, sawDeath = 0;
+  for (let seed = 1; seed <= 25; seed++) {
+    const press = tape(seed);
+    const { w, rec } = recordRun(seed, 9000, (t) => press(t).pressed, [600, 1800]);
+    const g = W.ghost(seed, rec);
+    while (g.w.tick < w.tick) W.ghostStep(g);
+    if (W.hash(g.w) !== W.hash(w)) allSame = false;
+    if (g.w.dead !== w.dead || Math.floor(g.w.score) !== Math.floor(w.score)) deathsMatch = false;
+    if (w.dead) sawDeath++;
+    n++;
+  }
+  ok(`${n} シードで記録→再生した状態が 1 ティックも違わず一致（途中ポーズ込み）`, allSame);
+  ok("死んだ地点・スコアも一致", deathsMatch && sawDeath > 0, `死亡 ${sawDeath} 本`);
+
+  // 地形がプレイヤーの操作に依存しないこと（＝ゴーストと自分が同じコースを走る前提）
+  const obsKey = (w) => w.obs.filter((o) => o.active).map((o) => [o.x, o.y, o.w, o.h].map(Math.round).join(",")).sort().join("|");
+  const c = W.create(); W.reset(c, 99); c.invuln = 1e9;
+  const d = W.create(); W.reset(d, 99); d.invuln = 1e9;
+  const tp = tape(5);
+  for (let t = 0; t < 3000; t++) { W.step(c, null); W.step(d, tp(t)); }
+  ok("操作が違っても同じシードなら障害物の並びは同じ", obsKey(c) === obsKey(d) && obsKey(c).length > 0);
+}
+
+/* ---------- 10. デイリーとスキン ---------- */
+section("10. デイリーとスキン");
+{
+  const D = G.Daily;
+  // 2026-12-13 14:59:59 UTC = 23:59:59 JST、15:00 UTC = 翌 0:00 JST
+  ok("日付は日本時間で切り替わる",
+    D.dateOf(Date.UTC(2026, 11, 13, 14, 59, 59)) === "2026-12-13" &&
+    D.dateOf(Date.UTC(2026, 11, 13, 15, 0, 0)) === "2026-12-14");
+  ok("同じ日は同じシード・違う日は違うシード",
+    D.seedOf("2026-12-13") === D.seedOf("2026-12-13") && D.seedOf("2026-12-13") !== D.seedOf("2026-12-14"));
+  const d = G.Store.fresh();
+  ok("最初は NEON だけ", d.unlocked.length === 1 && d.unlocked[0] === "neon");
+  d.bestDistance = 600; d.runs = 30;
+  const got = G.Skins.grant(d).map((s) => s.id).join(",");
+  ok("条件を満たしたスキンだけ解放される", got === "ember,lime", got);
+  ok("二度目は何も解放しない", G.Skins.grant(d).length === 0);
+
+  const M = G.Store.migrate;
+  const v1 = M({ v: 1, best: 500, runs: 3, settings: { sound: false }, seen: { silentHint: true } });
+  ok("v1 の保存データが v2 に上がる（記録は保持）",
+    v1.v === 2 && v1.best === 500 && v1.skin === "neon" && v1.unlocked[0] === "neon" &&
+    v1.daily && v1.daily.ghost === null && v1.settings.ghost === true && v1.settings.sound === false);
+  const bad = M({ skin: "nope", unlocked: ["gold", "xxx"], daily: { date: "2026-12-13", best: "x", ghost: { seed: 1, f: [1, -3], r: [] } } });
+  ok("持っていないスキン・不正なゴーストは捨てる",
+    bad.skin === "neon" && bad.unlocked.join() === "neon,gold" && bad.daily.best === 0 && bad.daily.ghost === null);
+  const good = M({ daily: { date: "2026-12-13", best: 10, dist: 5, tries: 2, ghost: { seed: 7, f: [3, 9], r: [], score: 10, dist: 5 } } });
+  ok("正しいゴーストは保持", good.daily.ghost && good.daily.ghost.f.length === 2);
+}
+
 /* ---------- 結果 ---------- */
 console.log(`\n${failed === 0 ? "\x1b[32m" : "\x1b[31m"}${passed} passed, ${failed} failed\x1b[0m\n`);
 process.exit(failed === 0 ? 0 : 1);

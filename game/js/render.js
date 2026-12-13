@@ -22,6 +22,15 @@ G.Render = (function () {
   let quality = 1;                            // 1 = 通常, .75 = 自動的に落とした状態
   let bgGrad = null, floorGrad = null, ceilGrad = null, glowSprite = null;
 
+  /* スキン。色文字列は setSkin のときだけ作る（draw の中で文字列を作らない）。
+     軌跡の濃淡は globalAlpha で付けるので、色は 1 本でよい。 */
+  let skin = null, skinLine = "#35e8ff", skinBody = "#eaffff", skinTrail = "rgb(53,232,255)";
+  const HUES = new Array(36);
+  for (let i = 0; i < 36; i++) HUES[i] = "hsl(" + (i * 10) + ",100%,64%)";
+
+  /* デイリー表示（ラベルとゴースト）。文字列は setHudMode のときだけ作る。 */
+  let hudDaily = false, hudGhostStr = "", ghostDeadAt = -1, ghostDeadY = 0;
+
   const DPR_CAP = 2;   // iPhone は DPR 3 が多い。3 だと塗り面積が 2.25 倍になり fps が出ない
 
   /* ---------- 星（パララックス背景）----------
@@ -277,17 +286,21 @@ G.Render = (function () {
     // トレイル：後ろに流れる先細りのポリライン
     if (tCount > 2) {
       ctx.lineCap = "round";
+      const prism = skin && skin.prism;
+      ctx.strokeStyle = skinTrail;
       for (let i = 1; i < tCount; i++) {
         const a = i / tCount;
         const i0 = (tHead - tCount + i - 1 + TN * 2) % TN;
         const i1 = (tHead - tCount + i + TN * 2) % TN;
-        ctx.strokeStyle = "rgba(53,232,255," + (a * a * .55).toFixed(3) + ")";
+        if (prism) ctx.strokeStyle = HUES[(w.tick + (tCount - i) * 2) % 36];
+        ctx.globalAlpha = a * a * .55;
         ctx.lineWidth = 1.5 + a * 13;
         ctx.beginPath();
         ctx.moveTo(tx[i0] - (w.scrollX - ts[i0]), ty[i0]);
         ctx.lineTo(tx[i1] - (w.scrollX - ts[i1]), ty[i1]);
         ctx.stroke();
       }
+      ctx.globalAlpha = 1;
     }
 
     // にじみ（shadowBlur ではなくスプライト）
@@ -304,14 +317,16 @@ G.Render = (function () {
     const r = C.R;
     // 無敵中は点滅させる（開始直後・再開直後）
     const on = w.invuln <= 0 || ((w.tick >> 2) & 1) === 0;
-    ctx.fillStyle = on ? "#eaffff" : "rgba(234,255,255,.35)";
+    ctx.fillStyle = skinBody;
+    if (!on) ctx.globalAlpha = .35;
     ctx.beginPath();
     ctx.moveTo(-r, -r * .72); ctx.lineTo(r * .55, -r);
     ctx.lineTo(r, 0); ctx.lineTo(r * .55, r); ctx.lineTo(-r, r * .72);
     ctx.closePath();
     ctx.fill();
+    ctx.globalAlpha = 1;
     ctx.lineWidth = 2;
-    ctx.strokeStyle = "#35e8ff";
+    ctx.strokeStyle = skin && skin.prism ? HUES[w.tick % 36] : skinLine;
     ctx.stroke();
     // 重力の向きを示す矢
     ctx.fillStyle = "#0a1430";
@@ -323,16 +338,55 @@ G.Render = (function () {
     ctx.restore();
   }
 
-  function drawParticles() {
+  /* ゴースト：その日のベストの自分。地形はシードだけで決まるので
+     同じ x・同じ障害物を走っている。違うのは y（＝いつ反転したか）だけ。 */
+  function drawGhost(w, g, alpha) {
+    const gp = g.player;
+    if (!g.dead) {
+      const gy = gp.py + (gp.y - gp.py) * alpha;
+      const r = C.R;
+      ctx.save();
+      ctx.translate(gp.x, gy);
+      ctx.rotate(gp.prot + (gp.rot - gp.prot) * alpha);
+      ctx.globalAlpha = .58;
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = "#dfe6ff";
+      ctx.setLineDash(GHOST_DASH);
+      ctx.beginPath();
+      ctx.moveTo(-r, -r * .72); ctx.lineTo(r * .55, -r);
+      ctx.lineTo(r, 0); ctx.lineTo(r * .55, r); ctx.lineTo(-r, r * .72);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash(NO_DASH);
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    } else if (ghostDeadAt >= 0) {
+      // ゴーストが倒れた場所に × を残し、地形と一緒に後ろへ流す
+      const x = C.PLAYER_X - (w.scrollX - ghostDeadAt);
+      if (x > -20) {
+        ctx.strokeStyle = "rgba(223,230,255,.55)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x - 7, ghostDeadY - 7); ctx.lineTo(x + 7, ghostDeadY + 7);
+        ctx.moveTo(x + 7, ghostDeadY - 7); ctx.lineTo(x - 7, ghostDeadY + 7);
+        ctx.stroke();
+      }
+    }
+  }
+  const GHOST_DASH = [3, 3], NO_DASH = [];
+
+  function drawParticles(w) {
     for (let i = 0; i < nP; i++) {
       const p = P[i];
       const a = p.life / p.max;
-      ctx.fillStyle = p.c === 0 ? "rgba(53,232,255," + a.toFixed(3) + ")"
-        : p.c === 1 ? "rgba(255,210,61," + a.toFixed(3) + ")"
-          : "rgba(255,61,154," + a.toFixed(3) + ")";
+      ctx.globalAlpha = a;
+      // 0 = 機体の色（スキン）/ 1 = グレイズ / 2 = 被弾
+      ctx.fillStyle = p.c === 0 ? (skin && skin.prism ? HUES[(w.tick + i * 3) % 36] : skinTrail)
+        : p.c === 1 ? "#ffd23d" : "#ff3d9a";
       const s = p.sz * a;
       ctx.fillRect(p.x - s, p.y - s, s * 2, s * 2);
     }
+    ctx.globalAlpha = 1;
   }
 
   /* ---------- HUD（画面座標。ワールドの拡大縮小を受けない）---------- */
@@ -357,6 +411,19 @@ G.Render = (function () {
     ctx.fillStyle = "rgba(139,155,196,.95)";
     ctx.font = "600 14px system-ui, -apple-system, sans-serif";
     ctx.fillText(distStr, cx, top + 46);
+
+    if (hudDaily) {
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#ffd23d";
+      ctx.font = "800 11px system-ui, -apple-system, sans-serif";
+      ctx.fillText("DAILY", insets.l + 14, top + 2);
+      if (hudGhostStr) {
+        ctx.fillStyle = "rgba(223,230,255,.75)";
+        ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+        ctx.fillText(hudGhostStr, insets.l + 14, top + 18);
+      }
+      ctx.textAlign = "center";
+    }
 
     // 倍率とコンボの残り時間バー
     if (w.combo > 0) {
@@ -413,9 +480,23 @@ G.Render = (function () {
     setQuality(q) { if (q !== quality) { quality = q; resize(); } },
     getQuality() { return quality; },
     clearTrail: clearTrail,
+    setSkin(s) {
+      skin = s;
+      skinLine = s.line; skinBody = s.body; skinTrail = "rgb(" + s.rgb + ")";
+    },
+    /* daily: デイリー中か / ghostDist: ゴーストの記録距離（無ければ 0） */
+    setHudMode(daily, ghostDist) {
+      hudDaily = !!daily;
+      hudGhostStr = daily && ghostDist > 0 ? "GHOST " + Math.floor(ghostDist) + "m" : "";
+      ghostDeadAt = -1;
+    },
 
     /* ワールドのイベントを見た目に翻訳する。ループから毎ティック呼ぶ。 */
-    react(w) {
+    react(w, g) {
+      if (g && g.evDie) {
+        ghostDeadAt = g.scrollX; ghostDeadY = g.player.y;
+        burst(g.player.x, g.player.y, 14, 3.0, 26, 2.2, 0);
+      }
       const p = w.player;
       if (w.evFlip) burst(p.x, p.y, 10, 2.6, 16, 2.4, 0);
       if (w.evLand) burst(p.x, p.y + (p.grav > 0 ? C.R : -C.R), 8, 2.2, 14, 2.0, 0);
@@ -424,7 +505,7 @@ G.Render = (function () {
       if (w.evDie) burst(p.x, p.y, 64, 6.5, 44, 3.4, 2);
     },
 
-    draw(w, alpha, hud, dbg) {
+    draw(w, alpha, hud, dbg, g) {
       if (!ctx) return;
       const p = w.player;
       // 補間して描く（120Hz でも 60Hz のシムが滑らかに見える）
@@ -457,7 +538,8 @@ G.Render = (function () {
       ctx.clip();
       drawTrack(w);
       drawObstacles(w);
-      drawParticles();
+      drawParticles(w);
+      if (g) drawGhost(w, g, alpha);
       if (!w.dead || w.deadTicks < 6) drawPlayer(w, px, py, rot);
       ctx.restore();
       drawSides();

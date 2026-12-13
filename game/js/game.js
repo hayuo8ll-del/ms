@@ -21,6 +21,14 @@
   let world = null;
   let wrap = null, ui = null, canvasEl = null;
   let countdown = 0, countShown = -1;
+
+  /* モード：normal = 毎回ランダムなコース / daily = 日本時間の日付で決まるコース（全員同じ）
+     デイリーでは入力を記録し、その日のベストをゴーストとして次のランに重ねる。 */
+  let mode = "normal";
+  let dailyDate = "";
+  let rec = null;              // { f: [反転ティック], r: [再開ティック] }  デイリー中のみ
+  let gh = null;               // G.World.ghost() の戻り値。無ければ null
+  let lastResult = null;       // 結果画面用（解放したスキンなど）
   let debugOn = false, seedParam = null;
 
   // 自動画質調整用
@@ -48,6 +56,10 @@
     const d = S.data;
     const hint = d.seen.silentHint ? "" :
       '<p class="hint">音が出ないときは、本体の<b>サイレントスイッチ</b>を確認してください。</p>';
+    const dy = todayDaily();
+    const dailySub = dy.tries > 0
+      ? "今日のベスト " + Math.floor(dy.best) + "（" + dy.tries + " 回）"
+      : "今日のコースは まだ未挑戦";
     show(
       '<div class="panel">' +
       '<h1 class="logo">' + TITLE + '</h1>' +
@@ -60,15 +72,19 @@
         '</div>'
         : '<p class="hint">画面をタップすると <b>重力が反転</b> します。<br>ぶつからずに、できるだけ遠くへ。</p>') +
       '<button class="btn" id="bStart">タップして スタート</button>' +
+      '<button class="btn daily" id="bDaily"><span>DAILY</span><small>' + esc(dailySub) + '</small></button>' +
       '<div class="row">' +
       '<button class="btn ghost" id="bHow">あそびかた</button>' +
+      '<button class="btn ghost" id="bSkin">スキン' + (newSkins() ? '<i class="dot"></i>' : '') + '</button>' +
       '<button class="btn ghost" id="bSet">せってい</button>' +
       '</div>' +
       hint +
       '<p class="rotate-hint">縦向きのほうが遊びやすいです</p>' +
       '</div>');
-    on("bStart", startRun);
+    on("bStart", () => startRun("normal"));
+    on("bDaily", () => startRun("daily"));
     on("bHow", showHow);
+    on("bSkin", showSkins);
     on("bSet", showSettings);
     if (!d.seen.silentHint) { d.seen.silentHint = true; S.touch(); }
   }
@@ -84,12 +100,16 @@
       '<li>黄色のバーは面沿いの道を塞ぎません。<b>飛んでいる最中だけ</b>危険です。</li>' +
       '<li>当たらずに<b>すれすれを通る</b>と GRAZE。倍率が上がり、しばらく途切れなければ伸び続けます。</li>' +
       '<li>安全に避けるだけではスコアは伸びません。<b>どこまで攻めるか</b>がこのゲームです。</li>' +
+      '<li><b>DAILY</b> は日本時間の日付ごとに決まる、全員共通のコース。その日のベストが<b>ゴースト</b>（点線の機体）として一緒に走ります。</li>' +
+      '<li>記録を伸ばすと<b>スキン</b>が増えます。</li>' +
       '<li>キーボードでは <b>スペース</b> でも操作できます。</li>' +
       '</ul>' +
       '<button class="btn" id="bBack">もどる</button>' +
       '</div>');
     on("bBack", showTitle);
   }
+
+  let confirmReset = false;     // 記録の消去は 2 回押し（スキンもデイリーも消えるので）
 
   function showSettings() {
     state = "title";
@@ -102,28 +122,78 @@
       '<span class="val' + (st.sound ? "" : " off") + '">' + (st.sound ? "ON" : "OFF") + '</span></button>' +
       '<button class="opt" id="oMotion"><span>演出<small>揺れ・粒子の量</small></span>' +
       '<span class="val">' + esc(motionLabel) + '</span></button>' +
+      '<button class="opt" id="oGhost"><span>ゴースト<small>デイリーで今日のベストを表示</small></span>' +
+      '<span class="val' + (st.ghost ? "" : " off") + '">' + (st.ghost ? "ON" : "OFF") + '</span></button>' +
       '<button class="opt" id="oFps"><span>フレーム表示</span>' +
       '<span class="val' + (st.showFps ? "" : " off") + '">' + (st.showFps ? "ON" : "OFF") + '</span></button>' +
       '<p class="hint">記録はこの端末のブラウザにだけ保存されます。<br>' +
       'iOS では、しばらく開かないと自動的に消えることがあります。<br>' +
       'ホーム画面に追加しておくと消えにくくなります。</p>' +
       '<button class="btn" id="bBack">もどる</button>' +
-      '<button class="btn ghost" id="bReset">記録を消す</button>' +
+      '<button class="btn ghost' + (confirmReset ? ' danger' : '') + '" id="bReset">' +
+      (confirmReset ? 'もう一度押すと すべて消えます' : '記録を消す') + '</button>' +
       '</div>');
     on("oSound", () => { st.sound = !st.sound; G.Audio.setMuted(!st.sound); S.save(); showSettings(); });
     on("oMotion", () => {
       st.motion = st.motion === null ? true : st.motion === true ? false : null;
       applyMotion(); S.save(); showSettings();
     });
+    on("oGhost", () => { st.ghost = !st.ghost; S.save(); showSettings(); });
     on("oFps", () => { st.showFps = !st.showFps; S.save(); showSettings(); });
-    on("bBack", showTitle);
+    on("bBack", () => { confirmReset = false; showTitle(); });
     on("bReset", () => {
+      if (!confirmReset) { confirmReset = true; showSettings(); return; }
+      confirmReset = false;
       const d = S.fresh();
       d.seen = S.data.seen;
       d.settings = S.data.settings;
       S.data = d; S.save();
+      G.Render.setSkin(G.Skins.byId("neon"));
       showTitle();
     });
+  }
+
+  /* スキン画面。解放済みはタップで装着、未解放は条件と進み具合を出す。 */
+  function newSkins() {
+    const seen = S.data.seen.skins || 0;
+    return S.data.unlocked.length > seen;
+  }
+  function showSkins() {
+    state = "title";
+    const d = S.data;
+    let cards = "";
+    for (const sk of G.Skins.list) {
+      const have = d.unlocked.indexOf(sk.id) >= 0;
+      const cur = d.skin === sk.id;
+      cards +=
+        '<button class="skin' + (have ? "" : " locked") + (cur ? " on" : "") + '" data-id="' + sk.id + '"' +
+        ' style="--sk:' + sk.line + ';--skb:' + sk.body + '">' +
+        '<i class="sw' + (sk.prism ? " prism" : "") + '"></i>' +
+        '<b>' + esc(sk.name) + '</b>' +
+        '<small>' + (cur ? "装着中" : have ? "タップで装着" : esc(sk.need)) + '</small>' +
+        (have ? "" : '<small class="prog">' + esc(sk.prog(d)) + '</small>') +
+        '</button>';
+    }
+    show(
+      '<div class="panel">' +
+      '<h2 class="headline">スキン</h2>' +
+      '<p class="hint" style="margin-top:4px">' + d.unlocked.length + ' / ' + G.Skins.list.length + ' 解放</p>' +
+      '<div class="skins">' + cards + '</div>' +
+      '<button class="btn" id="bBack">もどる</button>' +
+      '</div>');
+    if (d.seen.skins !== d.unlocked.length) { d.seen.skins = d.unlocked.length; S.touch(); }
+    const btns = ui.querySelectorAll(".skin");
+    for (let i = 0; i < btns.length; i++) {
+      btns[i].onclick = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const id = btns[i].getAttribute("data-id");
+        if (d.unlocked.indexOf(id) < 0) return;
+        G.Audio.unlock(); G.Audio.ui();
+        d.skin = id; G.Render.setSkin(G.Skins.byId(id)); S.save();
+        showSkins();
+      };
+    }
+    on("bBack", () => { S.flush(); showTitle(); });
   }
 
   function showResult() {
@@ -131,21 +201,42 @@
     const d = S.data;
     const score = Math.floor(world.score);
     const isBest = score > 0 && score >= Math.floor(d.best);
+    const r = lastResult || {};
+    let head;
+    if (mode === "daily") {
+      head =
+        (r.dailyBest ? '<div class="newbest">★ 今日のベスト更新 ★</div>'
+          : '<p class="hint">今日のベスト ' + Math.floor(d.daily.best) + '</p>') +
+        (r.beatGhost ? '<p class="hint"><b>ゴーストに勝ちました</b></p>' : '') +
+        (isBest ? '<div class="newbest">★ NEW BEST ★</div>' : '');
+    } else {
+      head = isBest ? '<div class="newbest">★ NEW BEST ★</div>'
+        : '<p class="hint">BEST ' + Math.floor(d.best) + '</p>';
+    }
+    let unlock = "";
+    if (r.skins && r.skins.length) {
+      unlock = '<div class="unlock">NEW SKIN<b>' + r.skins.map((x) => esc(x.name)).join(" / ") + '</b></div>';
+    }
     show(
       '<div class="panel">' +
+      (mode === "daily" ? '<div class="score-label daily-tag">DAILY ' + esc(dailyDate) + '</div>' : '') +
       '<div class="score-label">SCORE</div>' +
       '<div class="score-big">' + score + '</div>' +
-      (isBest ? '<div class="newbest">★ NEW BEST ★</div>'
-        : '<p class="hint">BEST ' + Math.floor(d.best) + '</p>') +
+      head +
       '<div class="stats">' +
       '<div class="stat"><b>' + Math.floor(world.distance) + 'm</b><span>DISTANCE</span></div>' +
       '<div class="stat"><b>' + world.grazes + '</b><span>GRAZE</span></div>' +
       '<div class="stat"><b>×' + (1 + Math.min(world.maxCombo, C.COMBO_CAP) * C.MULT_STEP).toFixed(2) + '</b><span>BEST MULT</span></div>' +
       '</div>' +
+      unlock +
       '<button class="btn" id="bAgain">もういちど</button>' +
+      '<div class="row">' +
       '<button class="btn ghost" id="bTitle">タイトルへ</button>' +
+      (r.skins && r.skins.length ? '<button class="btn ghost" id="bSkin">スキンを見る</button>' : '') +
+      '</div>' +
       '</div>');
-    on("bAgain", startRun);
+    on("bAgain", () => startRun(mode));
+    on("bSkin", showSkins);
     on("bTitle", showTitle);
   }
 
@@ -171,13 +262,38 @@
     world = world || G.World.create();
     G.World.reset(world, newSeed());
     world.invuln = 1e9;             // タイトル裏では死なせない
+    gh = null; rec = null;
+    G.Render.setHudMode(false, 0);
     G.Render.clearTrail();
   }
 
-  function startRun() {
+  /* 今日のデイリー記録。日付が変わっていたら作り直す（前日のゴーストは捨てる）。 */
+  function todayDaily() {
+    const date = G.Daily.dateOf(Date.now());
+    const d = S.data;
+    if (d.daily.date !== date) { d.daily = S.freshDaily(); d.daily.date = date; S.touch(); }
+    return d.daily;
+  }
+
+  function startRun(m) {
     hide();
     G.Audio.unlock();
-    G.World.reset(world, newSeed());
+    mode = m === "daily" ? "daily" : "normal";
+    gh = null; rec = null;
+    let seed;
+    if (mode === "daily") {
+      const dy = todayDaily();
+      dailyDate = dy.date;
+      seed = seedParam !== null ? seedParam : G.Daily.seedOf(dailyDate);
+      rec = { f: [], r: [] };
+      const g = dy.ghost;
+      if (S.data.settings.ghost && g && g.seed === seed) gh = G.World.ghost(seed, g);
+      G.Render.setHudMode(true, gh ? g.dist : 0);
+    } else {
+      seed = newSeed();
+      G.Render.setHudMode(false, 0);
+    }
+    G.World.reset(world, seed);
     G.Render.clearTrail();
     G.Input.clear();                // 開始のタップが反転として消費されないように
     countdown = 0;
@@ -190,6 +306,21 @@
     running = false;
     const d = S.data;
     const score = Math.floor(world.score);
+    const r = lastResult = { skins: [], dailyBest: false, beatGhost: false };
+    if (mode === "daily") {
+      const dy = todayDaily();
+      if (dy.date === dailyDate) {      // 日付をまたいで遊んでいたら、前日のぶんとしては数えない
+        dy.tries++;
+        if (d.lastDailyDate !== dailyDate) { d.lastDailyDate = dailyDate; d.dailyDays++; }
+        r.beatGhost = !!(gh && dy.ghost && score > dy.ghost.score);
+        if (score > dy.best) {
+          r.dailyBest = dy.tries > 1;      // 初挑戦は比べる相手がいない
+          dy.best = score;
+          dy.dist = Math.floor(world.distance);
+          dy.ghost = { seed: world.seed, f: rec.f, r: rec.r, score: score, dist: dy.dist };
+        }
+      }
+    }
     d.runs++;
     d.lastScore = score;
     d.totalScore += score;
@@ -199,6 +330,7 @@
     if (world.distance > d.bestDistance) d.bestDistance = Math.floor(world.distance);
     const newBest = score > d.best;
     if (newBest) d.best = score;
+    r.skins = G.Skins.grant(d);
     S.save();                       // プレイ中には書かない。ここで 1 回だけ。
     if (newBest && score > 0) G.Audio.best();
   }
@@ -237,7 +369,8 @@
       hide();
       state = "playing";
       running = true;
-      world.invuln = Math.max(world.invuln, C.INVULN_START);
+      G.World.resume(world);
+      if (rec) rec.r.push(world.tick);      // ゴーストも同じティックで再開させるため
       needsTimeReset = true;
     }
   }
@@ -245,10 +378,10 @@
   /* ---------- 画面タップ（ボタン以外） ---------- */
   function onScreenTap(e) {
     if (e.target && e.target.closest && e.target.closest("button")) return;
-    if (state === "title") { startRun(); return; }
+    if (state === "title") { startRun("normal"); return; }
     if (state === "paused") { beginCountdown(); return; }
     // 死んだ直後の暴発でリスタートしないよう、少し待つ
-    if (state === "over" && world && world.deadTicks > 36) { startRun(); return; }
+    if (state === "over" && world && world.deadTicks > 36) { startRun(mode); return; }
   }
 
   /* ---------- 演出設定 ---------- */
@@ -257,6 +390,15 @@
     const s = S.data.settings.motion;
     const reduce = mq ? mq.matches : false;
     G.Render.setMotion(s === null ? !reduce : s);
+  }
+
+  /* ---------- 1 ティック ----------
+     ゴースト・本体・記録・演出を必ずこの順でまとめて進める（stepN もここを通る）。 */
+  function simTick(input) {
+    if (gh) G.World.ghostStep(gh);
+    G.World.step(world, input);
+    if (rec && world.evFlip) rec.f.push(world.tick);
+    G.Render.react(world, gh && gh.w);
   }
 
   /* ---------- フレーム ---------- */
@@ -293,8 +435,8 @@
       while (acc >= FIXED && n < MAX_STEPS) {
         const input = G.Input.beginTick();
         // タイトル裏のアトラクト表示では入力を捨てる（タップはスタートに使う）
-        G.World.step(world, state === "playing" ? input : null);
-        G.Render.react(world);
+        if (state === "playing") simTick(input);
+        else { G.World.step(world, null); G.Render.react(world, null); }
         acc -= FIXED;
         n++;
         if (world.dead) break;
@@ -311,7 +453,8 @@
     if (world) {
       G.Render.draw(world, running ? G.clamp(acc / FIXED, 0, 1) : 0,
         state === "playing" || state === "count" || state === "paused",
-        (S.data.settings.showFps || debugOn) ? fpsText : null);
+        (S.data.settings.showFps || debugOn) ? fpsText : null,
+        gh && state !== "title" ? gh.w : null);
     }
   }
 
@@ -327,6 +470,7 @@
 
     S.load();
     G.Render.init(canvasEl);
+    G.Render.setSkin(G.Skins.byId(S.data.skin) || G.Skins.byId("neon"));
     G.Audio.setMuted(!S.data.settings.sound);
 
     try { mq = window.matchMedia("(prefers-reduced-motion: reduce)"); } catch (e) {}
@@ -368,12 +512,11 @@
         hash: () => G.World.hash(world),
         // n ティック分だけ即座に進める（画面を待たずに状況を作れる）
         stepN(n, press) {
-          for (let i = 0; i < n; i++) {
-            G.World.step(world, { pressed: !!(press && press(i)), released: false, held: false });
-            G.Render.react(world);
-          }
+          for (let i = 0; i < n; i++) simTick({ pressed: !!(press && press(i)), released: false, held: false });
         },
         start: startRun,
+        ghost: () => gh,
+        mode: () => mode,
       };
     }
 

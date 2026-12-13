@@ -44,7 +44,12 @@ G.rngFrom = function (seed) {
    パスではなく ms_ という接頭辞が衝突を防いでいる。 */
 G.Store = (function () {
   const KEY = "ms_game_v1";
-  const SCHEMA = 1;
+  const SCHEMA = 2;
+
+  function freshDaily() {
+    // ghost = その日のベストの入力記録 { seed, f:[反転したティック], r:[再開したティック], score, dist }
+    return { date: "", best: 0, dist: 0, tries: 0, ghost: null };
+  }
 
   function fresh() {
     return {
@@ -55,10 +60,20 @@ G.Store = (function () {
         sound: true,
         motion: null,      // null = OS の prefers-reduced-motion に従う / true=通常 / false=控えめ
         showFps: false,
+        ghost: true,       // デイリーでゴーストを表示する
       },
-      seen: { tutorial: false, silentHint: false },
+      seen: { tutorial: false, silentHint: false, skins: 1 },   // skins = スキン画面で見た解放数
+      // v2: スキンとデイリー
+      skin: "neon",
+      unlocked: ["neon"],
+      daily: freshDaily(),
+      dailyDays: 0,        // デイリーを遊んだ日数（連続でなくてよい）
+      lastDailyDate: "",
     };
   }
+
+  const isNum = (v) => typeof v === "number" && isFinite(v);
+  const isTickList = (a) => Array.isArray(a) && a.length <= 200000 && a.every((t) => Number.isInteger(t) && t >= 0);
 
   /* 学習アプリの migrate() と同じ契約：fresh() にキーを足したら、
      ここで既存データに埋め戻す。これを怠ると古い記録が壊れる。 */
@@ -70,16 +85,29 @@ G.Store = (function () {
     if (typeof s.seen !== "object" || !s.seen) s.seen = d.seen;
     for (const k of Object.keys(d.seen)) if (s.seen[k] === undefined) s.seen[k] = d.seen[k];
     // 数値フィールドが壊れていたら 0 に戻す（手で編集された JSON 対策）
-    for (const k of ["best", "bestDistance", "bestCombo", "bestGraze", "lastScore", "runs", "totalScore", "totalGrazes"]) {
-      if (typeof s[k] !== "number" || !isFinite(s[k])) s[k] = 0;
+    for (const k of ["best", "bestDistance", "bestCombo", "bestGraze", "lastScore", "runs", "totalScore", "totalGrazes", "dailyDays"]) {
+      if (!isNum(s[k])) s[k] = 0;
     }
-    // 将来のスキーマ変更はここに段階的に足す:  if (s.v < 2) { ...; s.v = 2; }
+    // v1 → v2：スキンとデイリーは上の埋め戻しで入る。中身の検証だけここで行う。
+    if (!Array.isArray(s.unlocked)) s.unlocked = ["neon"];
+    s.unlocked = s.unlocked.filter((id) => G.Skins.byId(id));
+    if (s.unlocked.indexOf("neon") < 0) s.unlocked.unshift("neon");
+    if (s.unlocked.indexOf(s.skin) < 0) s.skin = "neon";
+    if (typeof s.lastDailyDate !== "string") s.lastDailyDate = "";
+    const dy = s.daily;
+    if (!dy || typeof dy !== "object" || typeof dy.date !== "string") s.daily = freshDaily();
+    else {
+      for (const k of ["best", "dist", "tries"]) if (!isNum(dy[k])) dy[k] = 0;
+      const g = dy.ghost;
+      if (g && !(isNum(g.seed) && isTickList(g.f) && isTickList(g.r))) dy.ghost = null;
+      if (dy.ghost === undefined) dy.ghost = null;
+    }
     s.v = SCHEMA;
     return s;
   }
 
   const api = {
-    KEY, SCHEMA, fresh, migrate,
+    KEY, SCHEMA, fresh, freshDaily, migrate,
     data: fresh(),
     dirty: false,
     load() {
@@ -101,6 +129,60 @@ G.Store = (function () {
   };
   return api;
 })();
+
+/* ---------- スキン（遊んだ実績で解放）----------
+   cond は保存データだけを見る純関数。Node のテストからも呼べる。
+   rgb は軌跡・粒子の色、line は機体の縁、body は機体の塗り。
+   prism だけは描画側で色相を回す。 */
+G.Skins = (function () {
+  const list = [
+    { id: "neon", name: "NEON", line: "#35e8ff", body: "#eaffff", rgb: "53,232,255",
+      need: "はじめから", cond: () => true, prog: () => "" },
+    { id: "ember", name: "EMBER", line: "#ff8a3d", body: "#fff1e6", rgb: "255,138,61",
+      need: "500m に到達", cond: (d) => d.bestDistance >= 500, prog: (d) => Math.floor(d.bestDistance) + " / 500m" },
+    { id: "lime", name: "LIME", line: "#8dff5a", body: "#f1ffe9", rgb: "141,255,90",
+      need: "30 回プレイ", cond: (d) => d.runs >= 30, prog: (d) => d.runs + " / 30 回" },
+    { id: "violet", name: "VIOLET", line: "#b48bff", body: "#f4eeff", rgb: "180,139,255",
+      need: "GRAZE を累計 300 回", cond: (d) => d.totalGrazes >= 300, prog: (d) => d.totalGrazes + " / 300" },
+    { id: "spectre", name: "SPECTRE", line: "#ffffff", body: "#c9d3ff", rgb: "220,228,255",
+      need: "デイリーを 5 日遊ぶ", cond: (d) => d.dailyDays >= 5, prog: (d) => d.dailyDays + " / 5 日" },
+    { id: "gold", name: "GOLD", line: "#ffd23d", body: "#fffbe8", rgb: "255,210,61",
+      need: "スコア 8000", cond: (d) => d.best >= 8000, prog: (d) => Math.floor(d.best) + " / 8000" },
+    { id: "prism", name: "PRISM", line: "#ff3d9a", body: "#ffffff", rgb: "255,255,255", prism: true,
+      need: "2200m に到達", cond: (d) => d.bestDistance >= 2200, prog: (d) => Math.floor(d.bestDistance) + " / 2200m" },
+  ];
+  const map = Object.create(null);
+  for (const s of list) map[s.id] = s;
+  return {
+    list,
+    byId: (id) => map[id] || null,
+    // 条件を満たしたのにまだ持っていないスキンを解放し、その一覧を返す
+    grant(d) {
+      const got = [];
+      for (const s of list) {
+        if (d.unlocked.indexOf(s.id) < 0 && s.cond(d)) { d.unlocked.push(s.id); got.push(s); }
+      }
+      return got;
+    },
+  };
+})();
+
+/* ---------- デイリー ----------
+   日付は日本時間で切り替える（0 時に全員の コースが 同時に変わる）。
+   ここは純関数。「今」は呼び出し側（game.js）が Date.now() を渡す。 */
+G.Daily = {
+  dateOf(ms) {
+    const t = new Date(ms + 9 * 3600 * 1000);   // UTC+9
+    const p = (n) => (n < 10 ? "0" : "") + n;
+    return t.getUTCFullYear() + "-" + p(t.getUTCMonth() + 1) + "-" + p(t.getUTCDate());
+  },
+  seedOf(date) {
+    let h = 2166136261;
+    const s = "GRAVIX/" + date;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  },
+};
 
 /* ---------- 音（Web Audio・手続き合成／音声ファイルなし）---------- */
 G.Audio = (function () {

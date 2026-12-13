@@ -206,6 +206,72 @@ html, body {
 .howto li { color: var(--ink-soft); font-size: 13px; line-height: 1.85; margin-bottom: 2px; }
 .howto li b { color: var(--ink); }
 
+/* デイリー：その日のコース。サブ行に今日のベストを出す */
+.btn.daily {
+  color: #1a1300;
+  background: linear-gradient(180deg, #ffe58a, var(--amber));
+  box-shadow: 0 5px 0 #a8851b, 0 12px 26px rgba(255, 210, 61, .22);
+  padding: 10px 18px;
+}
+.btn.daily:active { box-shadow: 0 0 0 #a8851b, 0 6px 14px rgba(255, 210, 61, .2); }
+.btn.daily span { display: block; letter-spacing: .24em; }
+.btn.daily small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; opacity: .72; margin-top: 2px; }
+.btn.ghost.danger { color: var(--magenta); box-shadow: 0 0 0 1px var(--magenta) inset; }
+.btn .dot {
+  display: inline-block; width: 7px; height: 7px; margin-left: 5px; vertical-align: 2px;
+  border-radius: 50%; background: var(--amber);
+}
+.row .btn { padding-left: 6px; padding-right: 6px; letter-spacing: .04em; }
+.daily-tag { color: var(--amber); font-weight: 800; }
+
+.unlock {
+  margin: 14px 0 2px;
+  padding: 10px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 210, 61, .45);
+  background: rgba(255, 210, 61, .08);
+  color: var(--amber);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .22em;
+}
+.unlock b { display: block; color: var(--ink); font-size: 18px; letter-spacing: .12em; margin-top: 3px; }
+
+/* スキン一覧 */
+.skins { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; margin-top: 14px; }
+.skin {
+  -webkit-appearance: none;
+  appearance: none;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 13px 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .04);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.skin.on { border-color: var(--sk); box-shadow: 0 0 0 1px var(--sk) inset, 0 0 18px -6px var(--sk); }
+.skin b { font-size: 14px; letter-spacing: .14em; }
+.skin small { font-size: 11px; color: var(--ink-soft); line-height: 1.4; }
+.skin small.prog { color: var(--amber); font-variant-numeric: tabular-nums; }
+.skin.locked { cursor: default; }
+.skin.locked .sw, .skin.locked b { opacity: .32; filter: grayscale(1); }
+/* 機体の見本（ゲーム内と同じ五角形） */
+.sw {
+  width: 30px; height: 26px; margin-bottom: 4px;
+  background: var(--sk);
+  clip-path: polygon(0 14%, 77% 0, 100% 50%, 77% 100%, 0 86%);
+  position: relative;
+}
+.sw::after {
+  content: ""; position: absolute; inset: 2px;
+  background: var(--skb);
+  clip-path: polygon(0 14%, 77% 0, 100% 50%, 77% 100%, 0 86%);
+}
+.sw.prism { background: linear-gradient(90deg, #ff3d9a, #ffd23d, #8dff5a, #35e8ff, #b48bff); }
+
 /* 端末が横向きのとき：ゲーム自体は縦のプレイフィールドをレターボックス表示するので
    遊べるが、縦向きを勧める一言を出す。iOS は manifest の orientation を無視するため、
    向きを強制することはできない。 */

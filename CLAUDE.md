@@ -147,7 +147,7 @@ game/js/core.js      G namespace, math, seeded RNG, storage, Web Audio, input
 game/js/world.js     the simulation — DOM-free, deterministic
 game/js/render.js    canvas drawing, parallax, trail, particles, shake, HUD
 game/js/game.js      fixed-step loop, pause/resume, screens, boot, SW registration
-game/sw.js           CACHE = "ms-game-v1"
+game/sw.js           CACHE = "ms-game-v2"
 scripts/test-game.mjs        simulation tests (not published)
 scripts/build-game-icons.mjs SVG → PNG rasterizer (not published)
 ```
@@ -202,8 +202,24 @@ in Node.
   Extend `fresh()` **and** `migrate()` together, same contract as the study
   app's `freshProfile()`/`migrate()`. Never write during play — `setItem` is
   synchronous; flush on game over, settings change and `visibilitychange`.
+- **Daily + ghost (schema v2).** `G.Daily.dateOf(ms)` (JST date) / `seedOf(date)`
+  give everyone the same course per day. The course depends **only on the seed**
+  (`choosePending` reads the pattern's `curSurface`, never the player), so a run
+  is fully described by `{seed, f: [ticks where evFlip fired], r: [ticks of
+  G.World.resume()]}`. The day's best is stored as `daily.ghost` and replayed
+  next to the player by `G.World.ghost()`/`ghostStep()`. Consequences: always
+  resume through `G.World.resume(world)` and record that tick (never poke
+  `invuln` directly), and keep every per-tick action in `game.js`'s `simTick()`
+  — ghost step, world step, flip recording, `Render.react` — so `stepN` and the
+  real loop cannot drift apart. A test replays 25 recorded runs (with pauses)
+  and demands identical hashes.
+- **Skins** are `G.Skins` in `core.js`: `cond(saveData)` pure predicates,
+  granted in `finishRun` via `G.Skins.grant(d)`. Render colours are cached in
+  `Render.setSkin()`; the trail/particles use `globalAlpha` + one colour string
+  so `draw()` still builds no strings.
 - **Adding or renaming a file under `game/` means updating `ASSETS` in
-  `game/sw.js` AND bumping its `CACHE`** — same rule as the study app.
+  `game/sw.js` AND bumping its `CACHE`** — same rule as the study app. Any edit
+  to a cached file needs the bump too (cache-first), currently `ms-game-v2`.
 - `game/icons/icon.svg` is geometry only (no `<text>`, so it rasterizes
   identically anywhere); regenerate the PNGs with
   `node scripts/build-game-icons.mjs`.
