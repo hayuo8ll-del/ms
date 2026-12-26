@@ -25,6 +25,12 @@
 - **子ども向け UI**：大きなボタン、ふりがな、テンキー入力／4択
 - **PWA・オフライン対応**：Service Worker でキャッシュ。PNG＋SVG のアイコン一式（`any`／`maskable`）を同梱
 
+## 同じサイトにある ほかのページ
+
+- [`mlb/`](https://hayuo8ll-del.github.io/ms/mlb/) — 日本人メジャーリーガーの成績
+- [`game/`](https://hayuo8ll-del.github.io/ms/game/) — GRAVIX（重力反転アクション）
+- [`tama/`](https://hayuo8ll-del.github.io/ms/tama/) — たまくずし（玉を撃ってブロックを崩すひまつぶしゲーム）
+
 ## テスト
 
 ```bash

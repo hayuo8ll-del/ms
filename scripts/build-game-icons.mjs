@@ -1,5 +1,6 @@
-/* game/icons/icon.svg から PNG 一式を作る一回きりのスクリプト。
-   実行: node scripts/build-game-icons.mjs
+/* <アプリ>/icons/icon.svg から PNG 一式を作る一回きりのスクリプト。
+   実行: node scripts/build-game-icons.mjs              … game/（GRAVIX）
+         node scripts/build-game-icons.mjs tama "#8fdcee" … tama/（たまくずし）
    SVG を描き変えたときだけ回せばよい（scripts/ は Pages の公開対象外）。
 
    ルートの icons/ と同じ方針で、ヘッドレス Chromium にラスタライズさせる。
@@ -13,10 +14,10 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const iconDir = path.join(root, "game/icons");
+const iconDir = path.join(root, process.argv[2] || "game", "icons");
 const svg = fs.readFileSync(path.join(iconDir, "icon.svg"), "utf8");
 const CHROME = "/opt/pw-browsers/chromium";
-const BG = "#06070f";
+const BG = process.argv[3] || "#06070f";
 
 /* maskable は中央 409/512 の安全円に収める必要がある。
    絵はすでに安全円の内側に描いてあるが、規格どおり 10% の余白を明示的に足しておく。 */

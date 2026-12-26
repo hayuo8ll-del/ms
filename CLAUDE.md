@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current State
 
-This repository hosts **three independent static apps** that share one GitHub
+This repository hosts **four independent static apps** that share one GitHub
 Pages deployment. All are dependency-free vanilla HTML/CSS/JavaScript with no
 build step, no package manager, and no bundler.
 
@@ -13,6 +13,7 @@ build step, no package manager, and no bundler.
 | repo root | **まいにち スタディ** (formerly なつやすみ スタディ) — year-round study PWA for Japanese elementary 1st/5th graders |
 | `mlb/` | Japanese MLB daily stats (built by `backend/`) |
 | `game/` | **GRAVIX** — one-tap gravity-flip action game |
+| `tama/` | **たまくずし** — turn-based ball-shooting brick breaker (killing-time game) |
 
 They do not share CSS, JS, state or service workers. Changing one must not
 touch the others.
@@ -23,7 +24,7 @@ Service Worker requires an HTTP origin (not `file://`). Serve from the **repo
 root** so paths match production:
 
 ```bash
-python3 -m http.server 8000   # / = study app, /mlb/ , /game/
+python3 -m http.server 8000   # / = study app, /mlb/ , /game/ , /tama/
 ```
 
 Test commands that do exist:
@@ -31,6 +32,7 @@ Test commands that do exist:
 ```bash
 cd backend && python3 -m unittest    # MLB formatter tests (offline)
 node scripts/test-game.mjs           # GRAVIX simulation tests (offline, no browser)
+node scripts/test-tama.mjs           # たまくずし physics, rules, save data, bot-measured difficulty (~20s)
 node scripts/test-study.mjs          # study app: math answers re-derived from the question text, choices, explanations, DATA, review schedule, sw.js ASSETS
 ```
 
@@ -239,10 +241,35 @@ in Node.
   is what makes headless Playwright checks practical — advance thousands of
   ticks instantly, then screenshot.
 
-## Service workers (two of them, one origin)
+## Fourth app: たまくずし — turn-based brick breaker (`tama/`)
 
-There are two registrations: root `sw.js` (scope `/ms/`) and `game/sw.js`
-(scope `/ms/game/`). A client is controlled by the **longest matching scope**,
+Design: `docs/superpowers/specs/2026-12-26-tama-design.md`. Shares nothing with
+the other apps (own CSS, `localStorage` key `ms_tama_v1`, manifest, `tama/sw.js`
+with `CACHE = "ms-tama-v1"` — **bump it on any edit to a cached file**).
+
+- `js/core.js` (`T.rand`, `T.Balls` unlockable balls, `T.Store`, `T.Audio`) and
+  `js/world.js` (`T.World`, the simulation) are **DOM-free, clock-free and never
+  call `Math.random`**; `scripts/test-tama.mjs` runs them in Node.
+- `World.step(w)` is one 1/60s tick. Fast-forward = more ticks per frame, never
+  a bigger step. RNG state is the integer `w.rs`, so save → restore continues
+  identically. `World.save` returns `null` mid-shot: closing the app during a
+  shot resumes from just before it.
+- Collisions resolve the **deepest overlap first**; that is what keeps balls
+  from glitching on the seam between two adjacent blocks (tested).
+- `baseHp(round)` was tuned with bots. Cubic or gentler growth loses to the
+  multiplicative upgrades and the game never ends — rerun the test (section 5,
+  `--balance` for every ball type) after touching it, `T.Upgrades` or `ballGain`.
+- `MAX_TICKS` recalls balls trapped above the blocks 1500 ticks after the last launch.
+- `main.js` stops `requestAnimationFrame` when nothing moves (battery); call
+  `wake()` after changing anything visible.
+- Icons: `node scripts/build-game-icons.mjs tama "#8fdcee"`. Debug hook:
+  `?debug=1` → `window.__tama`; `?seed=N` fixes the course.
+
+## Service workers (three of them, one origin)
+
+There are three registrations: root `sw.js` (scope `/ms/`), `game/sw.js`
+(scope `/ms/game/`) and `tama/sw.js` (scope `/ms/tama/`; every `/game/` rule
+below applies to `/tama/` and `ms-tama-*` as well). A client is controlled by the **longest matching scope**,
 so `/ms/game/` pages get the game's worker. Three things about this are easy to
 get wrong, and all three are load-bearing:
 
@@ -258,7 +285,7 @@ get wrong, and all three are load-bearing:
    other's stored response.
 
 Root `sw.js` fetch rules, in order: non-GET → ignore; cross-origin → pass
-through uncached (MLB API/photos); `/game/` → pass through (rule 1); `/mlb/` →
+through uncached (MLB API/photos); `/game/` and `/tama/` → pass through (rule 1); `/mlb/` →
 network-first; everything else → cache-first with an `./index.html` fallback.
 
 ## Publishing (GitHub Pages)
@@ -270,13 +297,14 @@ Pages site failed … Not Found", the deploy is skipped and the whole site (stud
 app included) stops loading. `enablement: true` cannot fix it: creating a Pages
 site needs admin rights that `GITHUB_TOKEN` cannot hold. This happened after
 2026-08-04 and took the site down until it was re-enabled by hand. **`.github/workflows/pages.yml` is the single
-publisher** for the whole site and serves all three apps from one deployment:
+publisher** for the whole site and serves all four apps from one deployment:
 
 | URL | Content |
 | --- | --- |
 | `https://hayuo8ll-del.github.io/ms/` | まいにち スタディ (repo root) |
 | `https://hayuo8ll-del.github.io/ms/mlb/` | Japanese MLB stats (`mlb/`) |
 | `https://hayuo8ll-del.github.io/ms/game/` | GRAVIX (`game/`) |
+| `https://hayuo8ll-del.github.io/ms/tama/` | たまくずし (`tama/`) |
 
 - It stages `_site` from the repo root with `tar`, excluding `.github/`,
   `backend/` and `scripts/` (none are referenced by the site; `scripts/` holds

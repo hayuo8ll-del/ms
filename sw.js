@@ -1,5 +1,5 @@
 /* Service Worker：オフラインでも動かす */
-const CACHE = "natsu-study-v20";
+const CACHE = "natsu-study-v21";
 const ASSETS = [
   "./",
   "./index.html",
@@ -48,6 +48,8 @@ self.addEventListener("fetch", (e) => {
      取り込んでしまい、オフライン時には学習アプリの index.html を
      ゲームの URL で返してしまう。素通しするのが正解。 */
   if (url.pathname.includes("/game/")) return;
+  // /tama/（たまくずし）も同じ理由で、専用の tama/sw.js に任せる
+  if (url.pathname.includes("/tama/")) return;
 
   /* /mlb/ は開くたびに更新されるページなので network-first。
      オフラインのときだけキャッシュを使う。 */

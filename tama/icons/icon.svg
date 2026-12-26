@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="たまくずし">
+  <!-- 図形だけで作る（text はフォントの無い環境で崩れる）。中央 409px の安全円に収めてある -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9ecf6"/><stop offset="1" stop-color="#46b0d0"/></linearGradient>
+    <radialGradient id="m" cx=".36" cy=".32" r=".72"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#5cc4e8"/><stop offset="1" stop-color="#15709d"/></radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g>
+    <rect x="112" y="104" width="136" height="124" rx="30" fill="#c83f5a"/><rect x="112" y="98" width="136" height="118" rx="30" fill="#f7758c"/><rect x="126" y="108" width="108" height="32" rx="16" fill="#ffc4cf"/>
+    <rect x="264" y="104" width="136" height="124" rx="30" fill="#d79c10"/><rect x="264" y="98" width="136" height="118" rx="30" fill="#ffd143"/><rect x="278" y="108" width="108" height="32" rx="16" fill="#fff0ae"/>
+  </g>
+  <g fill="#e8443f"><circle cx="286" cy="262" r="10"/><circle cx="264" cy="288" r="9" opacity=".7"/></g>
+  <circle cx="206" cy="346" r="78" fill="url(#m)"/><circle cx="180" cy="314" r="16" fill="#fff" opacity=".92"/>
+</svg>
