@@ -21,8 +21,8 @@
     const dt = last ? Math.min(now - last, 100) : 16.7;
     last = now;
     if (screen === "play" && w.phase === "shoot") {
-      // 長い手は自動で早送り（5 秒で 2 倍、10 秒で 3 倍まで）
-      const speed = Math.max(S.data.settings.speed, shotTicks > 600 ? 3 : shotTicks > 300 ? 2 : 1);
+      // 長い手は自動で早送り（5 秒で 2 倍、10 秒で 3 倍、15 秒で 5 倍）
+      const speed = Math.max(S.data.settings.speed, shotTicks > 900 ? 5 : shotTicks > 600 ? 3 : shotTicks > 300 ? 2 : 1);
       acc += dt / (1000 / 60) * speed;
       shotTicks += dt / (1000 / 60);
       while (acc >= 1 && w.phase === "shoot") { W.step(w); acc--; }

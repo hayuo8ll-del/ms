@@ -245,7 +245,7 @@ in Node.
 
 Design: `docs/superpowers/specs/2026-12-26-tama-design.md`. Shares nothing with
 the other apps (own CSS, `localStorage` key `ms_tama_v1`, manifest, `tama/sw.js`
-with `CACHE = "ms-tama-v2"` — **bump it on any edit to a cached file**).
+with `CACHE = "ms-tama-v3"` — **bump it on any edit to a cached file**).
 
 - `js/core.js` (`T.rand`, `T.Balls` unlockable balls, `T.Store`, `T.Audio`) and
   `js/world.js` (`T.World`, the simulation) are **DOM-free, clock-free and never
@@ -259,7 +259,8 @@ with `CACHE = "ms-tama-v2"` — **bump it on any edit to a cached file**).
 - `baseHp(round)` was tuned with bots. Cubic or gentler growth loses to the
   multiplicative upgrades and the game never ends — rerun the test (section 5,
   `--balance` for every ball type) after touching it, `T.Upgrades` or `ballGain`.
-- `MAX_TICKS` recalls balls trapped above the blocks 1500 ticks after the last launch.
+- A shot is never cut off while it makes progress. Only after `STALL` ticks with no
+  launch, landing or break do the remaining (trapped) balls drop through to the floor.
 - `main.js` stops `requestAnimationFrame` when nothing moves (battery); call
   `wake()` after changing anything visible.
 - **The page must never move**: on iOS any leftover page offset makes taps miss

@@ -11,7 +11,7 @@ T.Cfg = {
   MIN_VY: .12,           // 真横に往復し続けないための最小の縦成分（速さに対する比）
   MIN_ANGLE: .14,        // 水平からの最小の発射角（ラジアン）
   EVERY: 5,              // 何段ごとに強化を選ぶか
-  MAX_TICKS: 1500,       // 撃ち終えてからの上限。裏に閉じ込められた玉を自動で戻す
+  STALL: 1500,           // 発射も着地も破壊もないままこれだけ続いたら、閉じ込められたとみなして落とす
   MAX_LIVE: 400,         // 分裂で増えすぎないための上限
 };
 
@@ -34,7 +34,7 @@ T.World = (function () {
   const cellY = (i) => ((i / C.COLS | 0) + .5) * C.S;
 
   function runtime(w) {          // 保存しない、発射中だけの状態
-    w.live = []; w.left = 0; w.t = 0; w.gain = 0; w.nextX = -1; w.hits = 0; w.end = 0;
+    w.live = []; w.left = 0; w.t = 0; w.gain = 0; w.nextX = -1; w.hits = 0; w.end = 0; w.drop = false;
     w.vx = 0; w.vy = 0; w.ev = [];
     return w;
   }
@@ -89,6 +89,7 @@ T.World = (function () {
     // 先に消してから連鎖させる（同じブロックに戻ってこないので必ず止まる）
     w.cells[i] = null;
     w.broken++;
+    w.end = w.t + C.STALL;
     w.score += b.max * 10;
     event(w, "break", cellX(i), cellY(i), b.max);
     const rate = (b.k === "bomb" ? 1 : 0) + .2 * lv(w, "bomb");
@@ -215,19 +216,22 @@ T.World = (function () {
   function step(w) {
     if (w.phase !== "shoot") return;
     const gap = w.balls > 80 ? 2 : w.balls > 40 ? 3 : 4;
-    if (w.left > 0) w.end = w.t + C.MAX_TICKS;
+    if (w.left > 0) w.end = w.t + C.STALL;
     if (w.left > 0 && w.t % gap === 0) {
       w.live.push(ball(w.sx, C.H - C.R, w.vx, w.vy, lv(w, "pierce")));
       w.left--;
     }
     w.t++;
+    // 進みがある限り打ち切らない。止まったときも消さずに、ブロックをすり抜けて床まで落とす
+    if (w.t >= w.end) w.drop = true;
     let k = 0;
     const n = w.live.length;     // この step で分裂した玉は次から動かす
     for (let i = 0; i < w.live.length; i++) {
       const b = w.live[i];
       if (i < n) {
         b.px = b.x; b.py = b.y;
-        if (advance(w, b, strike) || advance(w, b, strike)) {
+        if (w.drop ? fall(b) : advance(w, b, strike) || advance(w, b, strike)) {
+          if (!w.drop) w.end = w.t + C.STALL;
           if (w.nextX < 0) w.nextX = T.clamp(b.x, C.R, C.W - C.R);
           continue;
         }
@@ -235,7 +239,12 @@ T.World = (function () {
       w.live[k++] = b;
     }
     w.live.length = k;
-    if ((!k && !w.left) || w.t >= w.end) endTurn(w);
+    if (!k && !w.left) endTurn(w);
+  }
+  function fall(b) {
+    b.vx = 0; b.vy = C.SPEED;
+    b.y = Math.min(C.H - C.R, b.y + C.SPEED);
+    return b.y >= C.H - C.R;
   }
 
   function recall(w) { if (w.phase === "shoot") endTurn(w); }

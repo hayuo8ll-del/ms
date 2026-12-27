@@ -68,19 +68,47 @@ section("2. 物理");
 {
   let bad = 0, embedded = 0, slow = 0, longest = 0, turns = 0, cut = 0;
   for (let s = 0; s < 12; s++) bot(s * 97 + 1, T.Balls.list[s % 6].id, 1, 60, (w) => {
-    if (w.phase !== "shoot") { turns++; if (w.t >= w.end) cut++; }
+    if (w.phase !== "shoot") { turns++; if (w.drop) cut++; }
     longest = Math.max(longest, w.t);
     for (const b of w.live) {
       if (!(b.x >= C.R - 1 && b.x <= C.W - C.R + 1 && b.y >= C.R - 1 && b.y <= C.H - C.R + 1)) bad++;
       if (Math.abs(Math.hypot(b.vx, b.vy) - C.SPEED) > 1e-6) slow++;
       const q = at(w, b.x / C.S | 0, b.y / C.S | 0);
-      if (q && q.k !== "ball" && !b.p && b.thru < 0) embedded++;
+      if (!w.drop && q && q.k !== "ball" && !b.p && b.thru < 0) embedded++;
     }
   });
   ok("玉が盤の外に出ない・NaN にならない", bad === 0, bad);
   ok("速さが変わらない", slow === 0, slow);
   ok("玉がブロックに埋まらない", embedded === 0, embedded);
-  ok("自動で戻すのはまれ（5% 未満）", cut < turns * .05, `${cut}/${turns}手、最長 ${(longest / 60).toFixed(1)}秒`);
+  ok("閉じ込められて落とすのはまれ（5% 未満）", cut < turns * .05, `${cut}/${turns}手、最長 ${(longest / 60).toFixed(1)}秒`);
+
+  // 終盤（100 段・玉 250 個）でも、働いている玉を途中で打ち切らない
+  let late = 0, lost = 0, worst = 0;
+  for (let s = 0; s < 24; s++) {
+    const w = W.create(s, "ramune"), r = { rs: s };
+    w.round = 100; w.balls = 250; w.up = { power: 5, crit: 2, pierce: s % 3 };
+    for (let i = 7; i < 56; i++) if (T.rand(r) < .6) { const hp = Math.ceil(T.rand(r) * W.baseHp(95)); w.cells[i] = { k: "block", hp, max: hp }; }
+    W.shoot(w, -.3 - T.rand(r) * 2.5);
+    let before = 0;
+    finish(w, (q) => {
+      // 最後の 1 ティックで 大勢の玉が一度に消えたら打ち切り
+      if (q.phase !== "shoot" && before > 6) lost++;
+      before = q.live.length + q.left;
+      if (q.drop && !q.seen) { q.seen = true; late++; }
+    });
+    worst = Math.max(worst, w.t);
+  }
+  ok("100 段でも玉が落ち切るまで終わらない", lost === 0 && late <= 2, `すり抜け落下 ${late}/24手、最長 ${(worst / 60).toFixed(0)}秒（等速）`);
+  {
+    // 完全に閉じ込められた玉も、消えずに床まで落ちて手が終わる
+    const w = empty();
+    for (let c = 0; c < 7; c++) put(w, c, 1, 1e9);
+    W.shoot(w, -Math.PI / 2); W.step(w);
+    Object.assign(w.live[0], { x: 175, y: 20, vx: 6, vy: 8 });
+    let floor = 0;
+    finish(w, (q) => { if (q.live[0]) floor = q.live[0].y; });
+    ok("閉じ込められた玉は床まで落ちてから終わる", w.phase === "aim" && floor > C.H - 25, w.t + "ティック");
+  }
 
   // 平らに並んだブロックの下面は鏡のように跳ね返る（継ぎ目で乱れない）
   let seam = 0;
