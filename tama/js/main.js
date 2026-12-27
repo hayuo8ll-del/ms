@@ -39,6 +39,7 @@
       if (e.t === "hit" || e.t === "crit") A.hit(e.n);
       else if (e.t === "break") { if (e.n > 0) A.pop(); }
       else if (e.t === "boom") A.boom();
+      else if (e.t === "clear") A.clear();
       else if (e.t === "zap") A.zap();
       else if (e.t === "get") A.get();
     }
@@ -155,6 +156,7 @@
       <path d="M84 91L64 118M64 118l1-12M64 118l11-5" stroke="#143a52" stroke-width="4" fill="none" stroke-linecap="round"/><text x="82" y="122" font-size="14" font-weight="700" fill="#143a52">指を引いて、はなす</text></svg>
       <p>画面のどこでも、狙いと<b>反対の方向へ指を引いて</b>放すと発射。数字の回数だけ当てるとブロックが壊れます。</p>
       <p>1手ごとに1段下りてきて、<b>下の点線を越えたら終わり</b>。5段ごとに強化を選べます。</p>
+      <p>ブロックを全部消すと<b>全消しボーナス</b>（玉+${C.CLEAR_BALLS}個と得点）！</p>
       <button class="btn main" data-do="back">わかった</button>`);
   }
   let back = title;

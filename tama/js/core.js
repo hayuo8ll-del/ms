@@ -137,6 +137,7 @@ T.Audio = (function () {
     },
     pop() { tone(300, .12, .16, "sine", 900); },
     boom() { tone(170, .28, .3, "sine", 45); },
+    clear() { [659, 784, 988, 1319, 1568].forEach((f, i) => tone(f, .32, .13, "triangle", 0, i * .07)); },
     zap() { tone(1700, .1, .06, "sawtooth", 300); },
     get() { tone(880, .1, .1, "sine"); tone(1318, .14, .1, "sine", 0, .06); },
     shoot() { tone(240, .1, .12, "sine", 520); },

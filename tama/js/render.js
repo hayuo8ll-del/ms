@@ -84,6 +84,11 @@ T.Render = (function () {
     if (e.t === "break") spark(e.x, e.y, FX.break, CANDY[(e.x / 50 | 0) % 5][1], 3);
     else if (e.t === "crit") spark(e.x, e.y, 4, "#ffd143", 3);
     else if (e.t === "boom") { parts.push({ t: "ring", x: e.x, y: e.y, life: 1, d: .06, r: 75, col: "#fff" }); spark(e.x, e.y, 6, "#ff6a3d", 5); shake = Math.min(6, shake + 2.5 * e.n); }
+    else if (e.t === "clear") {
+      for (let i = 0; i < 5; i++) spark(C.W * (i + .5) / 5, e.y + (i % 2 ? 40 : -10), 12, CANDY[i][1], 6);
+      parts.push({ t: "text", x: e.x, y: e.y, life: 1, d: .009, s: "全消し！", col: "#e8443f", big: 58 });
+      parts.push({ t: "text", x: e.x, y: e.y + 48, life: 1, d: .009, s: "玉 +" + C.CLEAR_BALLS + "　" + e.n.toLocaleString() + "点", col: "#143a52", big: 24 });
+    }
     else if (e.t === "zap") parts.push({ t: "bolt", x: e.x, y: e.y, life: 1, d: .08, r: Math.random(), col: "#f08a00" });
     else if (e.t === "get") { spark(e.x, e.y, 5, "#ffffff", 2.4); parts.push({ t: "text", x: e.x, y: e.y, life: 1, d: .022, s: "+" + e.n, col: "#143a52" }); }
   }
@@ -103,7 +108,12 @@ T.Render = (function () {
         g.strokeStyle = p.col; g.lineWidth = 5 * p.life; g.lineJoin = "round"; g.beginPath(); g.moveTo(p.x + 40 * (p.r - .5), 0);
         for (let j = 1; j <= 5; j++) g.lineTo(p.x + (j === 5 ? 0 : (j % 2 ? 1 : -1) * (8 + p.r * 8)), p.y * j / 5);
         g.stroke();
-      } else { p.y -= .7; g.fillStyle = p.col; g.font = "800 20px system-ui"; g.fillText(p.s, p.x, p.y); }
+      } else {
+        p.y -= p.big ? .25 : .7;
+        g.font = "800 " + (p.big || 20) + "px system-ui, sans-serif";
+        if (p.big) { g.lineJoin = "round"; g.lineWidth = 8; g.strokeStyle = "#fff"; g.strokeText(p.s, p.x, p.y); }
+        g.fillStyle = p.col; g.fillText(p.s, p.x, p.y);
+      }
     }
     g.globalAlpha = 1;
   }

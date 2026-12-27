@@ -245,7 +245,7 @@ in Node.
 
 Design: `docs/superpowers/specs/2026-12-26-tama-design.md`. Shares nothing with
 the other apps (own CSS, `localStorage` key `ms_tama_v1`, manifest, `tama/sw.js`
-with `CACHE = "ms-tama-v3"` — **bump it on any edit to a cached file**).
+with `CACHE = "ms-tama-v4"` — **bump it on any edit to a cached file**).
 
 - `js/core.js` (`T.rand`, `T.Balls` unlockable balls, `T.Store`, `T.Audio`) and
   `js/world.js` (`T.World`, the simulation) are **DOM-free, clock-free and never

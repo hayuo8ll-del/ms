@@ -11,6 +11,7 @@ T.Cfg = {
   MIN_VY: .12,           // 真横に往復し続けないための最小の縦成分（速さに対する比）
   MIN_ANGLE: .14,        // 水平からの最小の発射角（ラジアン）
   EVERY: 5,              // 何段ごとに強化を選ぶか
+  CLEAR_BALLS: 2, CLEAR_SCORE: 100,   // 全消しボーナス：玉の数と、1 段あたりの点
   STALL: 1500,           // 発射も着地も破壊もないままこれだけ続いたら、閉じ込められたとみなして落とす
   MAX_LIVE: 400,         // 分裂で増えすぎないための上限
 };
@@ -52,7 +53,7 @@ T.World = (function () {
 
   /* ブロックの数字。序盤は 1 ずつ、後半は 4 乗で加速する（強化が掛け算で効くため）。
      係数はボットの成績で決めた：3 乗以下だと強化に追いつけず、終わらないゲームになる */
-  const baseHp = (r) => Math.max(1, Math.round(r + r * r / 8 + r * r * r * r / 6000));
+  const baseHp = (r) => Math.max(1, Math.round(r + r * r / 8 + r * r * r * r / 4800));
   const ballGain = (w) => 3 + Math.floor(w.round / 8);
 
   function spawn(w) {
@@ -92,6 +93,7 @@ T.World = (function () {
     w.end = w.t + C.STALL;
     w.score += b.max * 10;
     event(w, "break", cellX(i), cellY(i), b.max);
+    checkClear(w);
     const rate = (b.k === "bomb" ? 1 : 0) + .2 * lv(w, "bomb");
     if (rate > 0) {
       event(w, "boom", cellX(i), cellY(i), b.k === "bomb" ? 2 : 1);
@@ -100,6 +102,14 @@ T.World = (function () {
         if (x >= 0 && x < C.COLS && y >= 0 && y < C.ROWS) damage(w, y * C.COLS + x, d);
       }
     }
+  }
+
+  // 盤からブロックが無くなったら全消し。ブロックを消した直後にだけ呼ぶ
+  function checkClear(w) {
+    if (w.cells.some((q) => q && q.k !== "ball")) return;
+    w.balls += C.CLEAR_BALLS;
+    w.score += w.round * C.CLEAR_SCORE;
+    event(w, "clear", C.W / 2, C.H * .42, w.round * C.CLEAR_SCORE);
   }
 
   function strike(w, b, i) {
@@ -295,6 +305,7 @@ T.World = (function () {
         }
         if (any) rows++;
       }
+      if (rows) checkClear(w);
     } else w.up[k] = lv(w, k) + 1;
     w.choices = null;
     w.phase = "aim";
