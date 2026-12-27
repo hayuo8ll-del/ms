@@ -245,7 +245,7 @@ in Node.
 
 Design: `docs/superpowers/specs/2026-12-26-tama-design.md`. Shares nothing with
 the other apps (own CSS, `localStorage` key `ms_tama_v1`, manifest, `tama/sw.js`
-with `CACHE = "ms-tama-v1"` — **bump it on any edit to a cached file**).
+with `CACHE = "ms-tama-v2"` — **bump it on any edit to a cached file**).
 
 - `js/core.js` (`T.rand`, `T.Balls` unlockable balls, `T.Store`, `T.Audio`) and
   `js/world.js` (`T.World`, the simulation) are **DOM-free, clock-free and never
@@ -262,6 +262,9 @@ with `CACHE = "ms-tama-v1"` — **bump it on any edit to a cached file**).
 - `MAX_TICKS` recalls balls trapped above the blocks 1500 ticks after the last launch.
 - `main.js` stops `requestAnimationFrame` when nothing moves (battery); call
   `wake()` after changing anything visible.
+- **The page must never move**: on iOS any leftover page offset makes taps miss
+  the drawn buttons. Only `.panel.long` (overflowing menu, set by `fit()`) may
+  scroll; every other `touchmove` is cancelled and `settle()` resets drift.
 - Icons: `node scripts/build-game-icons.mjs tama "#8fdcee"`. Debug hook:
   `?debug=1` → `window.__tama`; `?seed=N` fixes the course.
 

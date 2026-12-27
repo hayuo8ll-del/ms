@@ -123,6 +123,7 @@
     ui.className = "on " + (cls || "");
     ui.innerHTML = '<div class="panel">' + html + "</div>";
     openedAt = performance.now();
+    fit();
     wake();
   }
   function hide() { ui.className = ""; ui.innerHTML = ""; document.body.classList.remove("title-on"); }
@@ -292,15 +293,41 @@
   // iOS の拡大・引っぱり更新・長押しメニューを止める
   ["gesturestart", "gesturechange", "dblclick", "contextmenu"].forEach((n) =>
     document.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
+
+  /* ページを動かさない。メニューも、中身があふれていて、しかもまだ動ける向きのときだけ通す。
+     それ以外を通すと iOS ではページ全体が引っぱられ、見た目とタップ位置がずれたまま残る。 */
+  let touchY = 0;
+  document.addEventListener("touchstart", (e) => { touchY = e.touches[0].clientY; }, { passive: true });
   document.addEventListener("touchmove", (e) => {
-    if (!(e.target.closest && e.target.closest(".panel"))) e.preventDefault();
+    const p = e.target.closest && e.target.closest(".panel.long");
+    const y = e.touches[0].clientY, d = touchY - y;
+    touchY = y;
+    const room = p && (d > 0 ? p.scrollTop + p.clientHeight < p.scrollHeight - 1 : p.scrollTop > 0);
+    if (e.touches.length > 1 || !room) { if (e.cancelable) e.preventDefault(); }
   }, { passive: false });
+  function fit() {
+    const p = ui.firstChild;
+    if (p) p.classList.toggle("long", p.scrollHeight > p.clientHeight + 1);
+    settle();
+  }
+  // それでもずれたとき（URL バーの伸縮、アプリの切り替えなど）は元の位置へ戻す
+  function settle() {
+    const v = window.visualViewport;
+    if (window.scrollX || window.scrollY || document.body.scrollTop || (v && v.scale === 1 && (v.offsetTop || v.offsetLeft))) {
+      document.body.scrollTop = 0;
+      window.scrollTo(0, 0);
+    }
+  }
+  document.addEventListener("touchend", settle, { passive: true });
+  window.addEventListener("scroll", settle, { passive: true });
+  window.addEventListener("pageshow", settle);
+  if (window.visualViewport) for (const n of ["resize", "scroll"]) window.visualViewport.addEventListener(n, settle);
 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { cancel(); if (w && w.phase === "shoot") pause(); }
-    else { last = 0; wake(); }
+    else { last = 0; settle(); wake(); }
   });
-  new ResizeObserver(() => { R.resize(); wake(); }).observe($("board"));
+  new ResizeObserver(() => { R.resize(); fit(); wake(); }).observe($("board"));
 
   /* ---------- 起動 ---------- */
   S.load();
