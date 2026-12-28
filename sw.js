@@ -1,5 +1,8 @@
 /* Service Worker：オフラインでも動かす */
-const CACHE = "natsu-study-v22";
+const CACHE = "natsu-study-v23";
+/* 録音した 声。アプリを 更新しても 消さない（activate が 消すのは natsu-study-* だけ）。
+   ファイル名は 文から 決まるので、中身が かわる ことは ない。録音を 作りなおした ときだけ 番号を 上げる */
+const VOICE_CACHE = "natsu-voice-v1";
 const ASSETS = [
   "./",
   "./index.html",
@@ -11,6 +14,7 @@ const ASSETS = [
   "./js/strokecheck.js",
   "./js/winter.js",
   "./js/speech.js",
+  "./js/voice-index.js",
   "./js/app.js",
   "./manifest.webmanifest",
   "./icons/icon.svg",
@@ -31,7 +35,7 @@ self.addEventListener("activate", (e) => {
       /* CacheStorage は「オリジン単位」で共有されている。スコープ単位ではない。
          接頭辞で絞らないと、同じオリジンにある /game/ 用のキャッシュ（ms-game-*）まで
          道連れに消してしまい、学習アプリを更新するたびにゲームのオフライン再生が壊れる。 */
-      Promise.all(keys.filter((k) => k.startsWith("natsu-study-") && k !== CACHE).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => (k.startsWith("natsu-study-") && k !== CACHE) || (k.startsWith("natsu-voice-") && k !== VOICE_CACHE)).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -63,6 +67,18 @@ self.addEventListener("fetch", (e) => {
         return res;
       }).catch(() => caches.match(e.request, { cacheName: CACHE })
         .then((hit) => hit || caches.match("./index.html", { cacheName: CACHE })))
+    );
+    return;
+  }
+
+  /* 録音した 声：聞いた ものだけ ためる。取れない ときは エラーの まま 返し、アプリが 端末の 声に 切りかえる */
+  if (url.pathname.includes("/voice/")) {
+    e.respondWith(
+      caches.match(e.request, { cacheName: VOICE_CACHE }).then((hit) => hit ||
+        fetch(e.request).then((res) => {
+          if (res.ok) { const copy = res.clone(); caches.open(VOICE_CACHE).then((c) => c.put(e.request, copy)).catch(() => {}); }
+          return res;
+        }))
     );
     return;
   }

@@ -18,7 +18,7 @@ function freshProfile() {
     owned: { avatars: ["kid"], themes: ["orange"] },
     avatar: "kid",
     theme: "orange",
-    settings: { sound: true, speak: null, perRound: QUESTIONS_PER_ROUND, attackTime: 60, difficulty: "normal", voiceURI: null, dailyGoal: 3, rate: null, praise: true, strokeCheck: true, winter: true },
+    settings: { sound: true, speak: null, perRound: QUESTIONS_PER_ROUND, attackTime: 60, difficulty: "normal", voiceURI: null, dailyGoal: 3, rate: null, praise: true, strokeCheck: true, winter: true, recorded: true },
     winter: null,       // 冬休みモード { id: 年, days: [スタンプの 日] }
     bestAttack: 0,      // タイムアタックの最高正解数
     goalDate: null,     // さいごに「きょうの めあて」を たっせいした日
@@ -40,6 +40,7 @@ function migrate(p, grade) {
   if (p.settings.praise === undefined) p.settings.praise = true;
   if (p.settings.strokeCheck === undefined) p.settings.strokeCheck = true;
   if (p.settings.winter === undefined) p.settings.winter = true;
+  if (p.settings.recorded === undefined) p.settings.recorded = true;   // 録音した 声（voice/）を つかう
   for (const w of p.wrong) migrateReview(w, todayStr());   // 旧「2回正かい」方式 → 間隔反復（js/srs.js）
   if (!p.owned) p.owned = { avatars: ["kid"], themes: ["orange"] };
   if (!p.owned.avatars) p.owned.avatars = ["kid"];
@@ -216,33 +217,107 @@ function rateKey() { return prof().settings.rate || (state.grade === "g1" ? "slo
 let _speakId = 0, _utts = [];   // _utts：読んでいる 途中で 捨てられて 声が 切れるのを ふせぐ
 function speak(text, force, slow) {
   if (!force && !prof().settings.speak) return;
-  if (!("speechSynthesis" in window) || !text) return;
+  if (!text) return;
   const id = ++_speakId;
+  hush();
+  const parts = speechParts(text), keys = recordedKeys(parts);
+  if (!keys) { speakDevice(parts, slow, id); return; }
+  // 録音が 2.5秒で とどかない・オフラインで まだ 聞いた ことが ない ときは 端末の 声に する
+  Promise.race([Promise.all(keys.map(fetchClip)), new Promise(ok => setTimeout(ok, 2500))]).then(bufs => {
+    if (id !== _speakId) return;
+    if (bufs && bufs.every(Boolean)) playRecorded(parts, bufs, slow, id); else speakDevice(parts, slow, id);
+  });
+}
+function hush() {
   try { speechSynthesis.cancel(); } catch (e) {}
-  const go = () => { if (id === _speakId) speakNow(text, slow); };
+  clipAudio.pause();
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) { _speakId++; hush(); } });
+
+/* ---------- 録音した 声（voice/*.mp3・VOICEVOX:No.7） ----------
+   1回の よみあげの 日本語が ぜんぶ 録音ずみの ときだけ つかう（とちゅうで 声が かわらない ように）。
+   <audio> を 1つだけ 使いまわす：iPhone は「タップの 中で 1回 鳴らした audio」しか 自動で 鳴らせない。 */
+const clipAudio = new Audio();
+clipAudio.preservesPitch = clipAudio.webkitPreservesPitch = true;   // 速さを かえても 声の 高さは そのまま
+const _clips = new Map();
+function recordedKeys(parts) {
+  if (prof().settings.recorded === false) return null;
+  const keys = parts.filter(x => !x.en).map(x => voiceKey(x.text));
+  return keys.length && keys.every(k => VOICE_CLIPS.has(k)) ? keys : null;
+}
+function fetchClip(key) {
+  if (!_clips.has(key)) {
+    _clips.set(key, fetch(`voice/${key}.mp3`).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)
+      .then(b => { if (!b) _clips.delete(key); return b; }));
+    if (_clips.size > 150) _clips.delete(_clips.keys().next().value);
+  }
+  return _clips.get(key);
+}
+/* つぎに 読む 文を 先に とっておく（まち時間を なくす） */
+function warmVoice(text) { (recordedKeys(speechParts(text)) || []).forEach(fetchClip); }
+let _audioReady = false;
+function unlockAudio() {
+  if (_audioReady) return;
+  _audioReady = true;
+  // むおんの WAV（ヘッダー44バイト＋8サンプル）
+  const w = new DataView(new ArrayBuffer(60)), str = (o, t) => [...t].forEach((c, i) => w.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); w.setUint32(4, 52, true); str(8, "WAVEfmt "); w.setUint32(16, 16, true); w.setUint16(20, 1, true); w.setUint16(22, 1, true);
+  w.setUint32(24, 8000, true); w.setUint32(28, 16000, true); w.setUint16(32, 2, true); w.setUint16(34, 16, true); str(36, "data"); w.setUint32(40, 16, true);
+  clipAudio.src = URL.createObjectURL(new Blob([w.buffer], { type: "audio/wav" }));
+  clipAudio.play().catch(e => { if (e.name === "NotAllowedError") _audioReady = false; });
+}
+["click", "touchend"].forEach(ev => document.addEventListener(ev, unlockAudio, true));
+
+async function playRecorded(parts, bufs, slow, id) {
+  const rate = { slow: 0.92, normal: 1, fast: 1.15 }[rateKey()] * (slow ? 0.78 : 1);
+  let i = 0, n = 0;
+  while (i < parts.length) {
+    if (id !== _speakId) return;
+    if (parts[i].en) {                       // 英単語は 端末の 英語の 声
+      await new Promise(done => { const u = makeUtterance(parts[i], slow); u.onend = u.onerror = done; _utts = [u]; try { speechSynthesis.speak(u); } catch (e) { done(); } setTimeout(done, 6000); });
+      i++; continue;
+    }
+    const run = [];
+    while (i < parts.length && !parts[i].en) { run.push(bufs[n++]); i++; }
+    const url = URL.createObjectURL(new Blob(run, { type: "audio/mpeg" }));   // ヘッダーなし CBR なので つなげて 1本に できる
+    try {
+      const ended = new Promise((ok, ng) => { clipAudio.onended = ok; clipAudio.onerror = () => ng(new Error("clip")); });
+      clipAudio.src = url;
+      clipAudio.playbackRate = clipAudio.defaultPlaybackRate = rate;
+      await clipAudio.play();
+      await ended;
+    } catch (e) {
+      if (id === _speakId) speakDevice(parts.slice(i - run.length), slow, id);
+      return;
+    } finally { URL.revokeObjectURL(url); }
+  }
+}
+
+/* 読みあげる 文を [{ text, en }] の 1文ずつに する。録音（voice/）の 一覧も この 関数から つくる */
+function speechParts(text) {
+  return splitSpeech(text).flatMap(seg => seg.en ? [seg] : speechSentences(naturalText(seg.text)).map(t => ({ text: t, en: false })));
+}
+/* 端末の 声（SpeechSynthesis）で 読む。日本語は 1文ずつ わたす：文の おわりで 自然な 間が でき、長い 文が 途中で 切れない */
+function speakDevice(parts, slow, id) {
+  if (!("speechSynthesis" in window)) return;
+  const go = () => {
+    if (id !== _speakId) return;
+    _utts = parts.map(x => makeUtterance(x, slow));
+    try { _utts.forEach(u => speechSynthesis.speak(u)); } catch (e) {}
+  };
   // 起動して すぐは ボイス一覧が まだ 空の ことが ある。標準の 声で 読んでしまわない よう 少しだけ まつ
   if (jaVoices().length) go(); else setTimeout(go, 250);
 }
-function speakNow(text, slow) {
-  try {
-    const ja = chooseVoice(), en = enVoice();
-    const rate = RATES[rateKey()] * (slow ? 0.78 : 1);   // 🐢 は さらに ゆっくり
-    _utts = [];
-    for (const seg of splitSpeech(text)) {
-      // 日本語は 1文ずつ わたす：文の おわりで 自然な 間が でき、長い 文が 途中で 切れない
-      for (const part of seg.en ? [seg.text] : speechSentences(naturalText(seg.text))) {
-        const u = new SpeechSynthesisUtterance(part);
-        const v = seg.en ? en : ja, tone = seg.en ? { rate: 1, pitch: 1 } : speechTone(part);
-        u.lang = v ? v.lang : seg.en ? "en-US" : "ja-JP";
-        u.rate = seg.en ? Math.min(slow ? 0.7 : 1, rate) : rate * tone.rate;
-        u.pitch = tone.pitch;
-        // ボイス代入に 失敗しても 読み上げ自体は 続ける
-        if (v) { try { u.voice = v; } catch (e) {} }
-        _utts.push(u);
-        speechSynthesis.speak(u);
-      }
-    }
-  } catch (e) {}
+function makeUtterance(part, slow) {
+  const rate = RATES[rateKey()] * (slow ? 0.78 : 1);   // 🐢 は さらに ゆっくり
+  const u = new SpeechSynthesisUtterance(part.text);
+  const v = part.en ? enVoice() : chooseVoice(), tone = part.en ? { rate: 1, pitch: 1 } : speechTone(part.text);
+  u.lang = v ? v.lang : part.en ? "en-US" : "ja-JP";
+  u.rate = part.en ? Math.min(slow ? 0.7 : 1, rate) : rate * tone.rate;
+  u.pitch = tone.pitch;
+  // ボイス代入に 失敗しても 読み上げ自体は 続ける
+  if (v) { try { u.voice = v; } catch (e) {} }
+  return u;
 }
 /* ほめことば・はげまし（毎回 ちがう ことばに する）。声に 出す だけ なので ふつうの 漢字まじりで 書く */
 const PRAISE_OK = ["正解！", "すごい！", "やったね！", "よくできたね！", "その調子！", "完ぺき！", "いいね！", "ばっちり！", "さすがだね！"];
@@ -840,6 +915,9 @@ function showQuestion() {
   resetMemo(q);
   document.getElementById("memoToggle").onclick = () => openMemo(q);
   speak(toReadable(q)); // 自動よみあげ（設定オン時）
+  const next = round.questions[round.idx + 1];
+  if (next && prof().settings.speak) warmVoice(toReadable(next));
+  if (praiseOn() && !round.timed && round.idx === 0) PRAISE_OK.concat(PRAISE_NG).forEach(warmVoice);
 }
 
 /* ========== けいさんメモ（ぜんがめんの 自由帳） ==========
@@ -1206,7 +1284,7 @@ function finishQuestion(ok, given) {
     return;
   }
   // ほめことばを 言いおわる まで 少し まつ（つぎの 問題の よみあげで 切れない ように）
-  round.nextTimer = setTimeout(goNext, round.timed ? 450 : (praiseOn() ? 1300 : 900));
+  round.nextTimer = setTimeout(goNext, round.timed ? 450 : (praiseOn() ? 1500 : 900));
 }
 
 /* ---------- かいせつ ---------- */
@@ -1268,6 +1346,9 @@ function whySteps(why) {
   if (parts.length < 2) return `<div class="explain-body">${why}</div>`;
   return `<ol class="explain-steps">${parts.map(s => `<li>${s}</li>`).join("")}</ol>`;
 }
+function explainReadable(cheer, answer, hint, why) {
+  return toReadable({ q: `${cheer}正しい答えは、${answer}。${hint || ""}${why}` }, true);
+}
 function showExplain(q, given, subj, onNext) {
   const fb = document.getElementById("feedback");
   if (!fb) return;
@@ -1294,7 +1375,7 @@ function showExplain(q, given, subj, onNext) {
   box.scrollIntoView({ block: "nearest", behavior: "smooth" });
   // かいせつも 記号・単位を なおしてから 読む（生のままだと「＝」「cm²」が 読めない）
   const cheer = praiseOn() ? pickOne(PRAISE_NG) + " " : "";
-  const readable = toReadable({ q: `${cheer}正しい答えは、${q.answer}。${hint ? hint : ""}${why}` }, true);
+  const readable = explainReadable(cheer, q.answer, hint, why);
   document.getElementById("whySpeak").onclick = () => speak(readable, true);
   const nextBtn = document.getElementById("whyNext");
   if (nextBtn) nextBtn.onclick = onNext;
@@ -1951,8 +2032,9 @@ function showParent() {
       <div class="setting-row">
         <span>こえの しゅるい</span>
         <select id="voice">
-          <option value="">おまかせ（自動で いちばん 自然な こえ）</option>
-          ${jaVoicesRanked().map(v => `<option value="${v.voiceURI}" ${p.settings.voiceURI === v.voiceURI ? "selected" : ""}>${v.name}${isNaturalVoice(v) ? "（おすすめ・自然な声）" : ""}</option>`).join("")}
+          <option value="rec" ${p.settings.recorded !== false ? "selected" : ""}>なめらかな こえ</option>
+          <option value="" ${p.settings.recorded === false && !p.settings.voiceURI ? "selected" : ""}>端末の こえ（おまかせ）</option>
+          ${jaVoicesRanked().map(v => `<option value="${v.voiceURI}" ${p.settings.recorded === false && p.settings.voiceURI === v.voiceURI ? "selected" : ""}>${v.name}${isNaturalVoice(v) ? "（おすすめ・自然な声）" : ""}</option>`).join("")}
         </select>
       </div>
       <div class="setting-row">
@@ -1960,13 +2042,9 @@ function showParent() {
         <button class="shop-btn use" id="voiceTest" style="width:auto;padding:8px 16px">🔊 こえを ためす</button>
       </div>
       <div class="hint">
-        いま えらべる 日本語ボイス：<b>${jaVoices().length}こ</b>${jaVoicesRanked().some(isNaturalVoice) ? "（自然な声あり ✅）" : ""}<br>
-        いまの こえ：<b>${chooseVoice() ? chooseVoice().name : "この端末の 標準"}</b>${chooseVoice() && !isNaturalVoice(chooseVoice()) ? "（かんい版。下の 方法で 高品質版を 入れると、ぐっと 自然に なります）" : ""}<br>
-        <b>Siriのような 自然な声にするには（iPhone/iPad）：</b>
-        「設定」→「アクセシビリティ」→「読み上げコンテンツ」→「声」→「日本語」で
-        <b>Kyoko や O-ren の『拡張』版</b>をダウンロードすると、この一覧に出て えらべます。
-        （Siri そのものの声は、Appleの仕様で アプリからは使えないため、いちばん 近い 高品質ボイスです）<br>
-        Android・PC は「Google 日本語」などを 追加すると えらべます。
+        <b>なめらかな こえ</b>は、先に 録音した 音声です（<b>VOICEVOX:No.7</b>）。
+        はじめて 読む 文は 通信が いります。1回 聞いた 文は 端末に のこり、オフラインでも 使えます。<br>
+        数字が 毎回 かわる 算数の かいせつなど、録音が ない 文と 英語は 端末の こえ（いまは ${chooseVoice() ? chooseVoice().name : "標準"}）で 読みます。
       </div>
       <button class="big-btn ghost" id="resetBtn" style="margin-top:16px;color:#ff5a5a">この学年のデータを けす</button>
     </div>
@@ -2002,7 +2080,7 @@ function showParent() {
   document.getElementById("rate").onchange = e => { p.settings.rate = e.target.value; saveState(); speak("この速さで読み上げます。", true); };
   document.getElementById("praise").onchange = e => { p.settings.praise = e.target.value === "on"; saveState(); if (p.settings.praise) speak(pickOne(PRAISE_OK), true); };
   document.getElementById("attackTime").onchange = e => { p.settings.attackTime = +e.target.value; saveState(); };
-  document.getElementById("voice").onchange = e => { p.settings.voiceURI = e.target.value || null; saveState(); speak("こんにちは。この声で読み上げます。", true); };
+  document.getElementById("voice").onchange = e => { p.settings.recorded = e.target.value === "rec"; if (!p.settings.recorded) p.settings.voiceURI = e.target.value || null; saveState(); speak("こんにちは。この声で読み上げます。", true); };
   document.getElementById("voiceTest").onclick = () => speak("こんにちは！今日も一緒に勉強しようね。3たす5は、いくつ？", true);
   document.getElementById("resetBtn").onclick = () => {
     if (confirm("この学年の コイン・バッジ・きろく・アイテムを ぜんぶ けしますか？")) {

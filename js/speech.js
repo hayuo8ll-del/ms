@@ -50,7 +50,7 @@ function naturalText(text) {
 /* 1文ずつに 分ける。「。」の あとの とじかっこは 前の 文に つける */
 function speechSentences(text) {
   return (String(text).match(/[^。！？!?]*[。！？!?]+」?|[^。！？!?]+$/g) || [])
-    .map(s => s.trim()).filter(s => /[\p{L}\p{N}]/u.test(s));
+    .map(s => s.trim().replace(/^[、」]+/, "")).filter(s => /[\p{L}\p{N}]/u.test(s));
 }
 /* 声の つけかた：ほめる 文は すこし 明るく、といかけは ほんの すこし 高く */
 function speechTone(sentence) {
@@ -74,4 +74,18 @@ function voiceScore(v, online) {
   else if (/Nanami|Ayumi|Keita|Sayaka|Haruka|Ichiro/i.test(s)) n = 35;
   if (online === false && v.localService === false) n -= 200;  // オフラインでは 出ない 声
   return n;
+}
+
+/* ===== 録音した 声（voice/*.mp3） =====
+   よく 読む 文は VOICEVOX で 先に 録音して ある。ファイル名は「読む 文」から 計算するので、
+   文と ファイルの 対応表は いらない（js/voice-index.js は ある ものの 一覧だけ）。
+   文を かえたら ファイル名も かわり、録音が ない 文は 端末の 声に もどる。 */
+function voiceKey(text) {
+  let a = 0x811c9dc5, b = 0x1b873593;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c, 0x85ebca6b) >>> 0; b = (b ^ (b >>> 13)) >>> 0;
+  }
+  return a.toString(16).padStart(8, "0") + (b & 0xffff).toString(16).padStart(4, "0");
 }
