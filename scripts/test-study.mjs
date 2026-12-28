@@ -18,7 +18,7 @@ const S = new Function(
   " REVIEW_GAPS, dateKey, daysBetween, addDays, isDue, reviewWrong, reviewCorrect, reviewLeft, dueList, nextDueIn, migrateReview," +
   " svgPathPoints, resampleStroke, strokeRefs, judgeStroke, strokeShift," +
   " winterSeason, winterRecord, winterStamp, winterNext, WINTER_REWARDS, WINTER_STAMPS, WINTER_BANK, WINTER_MATH, winterMath," +
-  " naturalText, speechSentences, speechTone, voiceScore };"
+  " naturalText, speechSentences, speechTone, voiceScore, voiceKey };"
 )();
 
 let failed = 0, passed = 0;
@@ -259,6 +259,8 @@ section("7. オフライン用ファイル一覧（sw.js）");
   const assets = [...sw.matchAll(/"\.\/([^"]*)"/g)].map((m) => m[1]).filter(Boolean);
   const missing = assets.filter((a) => !fs.existsSync(path.join(root, a)));
   ok("ASSETS の ファイルが ぜんぶ ある", missing.length === 0, show(missing));
+  let syntax = ""; try { new Function(sw); } catch (e) { syntax = e.message; }
+  ok("sw.js に 書きまちがいが ない（あると 更新が とどかなくなる）", !syntax, syntax);
   const refs = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|webmanifest|svg|png))"/g)].map((m) => m[1]);
   const notCached = refs.filter((r) => !assets.includes(r));
   ok("index.html が 読みこむ ファイルは ぜんぶ ASSETS に ある", notCached.length === 0, show(notCached));
@@ -323,6 +325,17 @@ section("よみあげの 自然さ（js/speech.js）");
   ok("かんい版より 拡張版の 声を えらぶ（日本語の 名前でも）", best([v("Kyoko"), v("Eddy (日本語)"), v("O-ren（拡張）")]) === "O-ren（拡張）");
   ok("ロボットっぽい 声は さいご", best([v("Eddy (日本語)"), v("Kyoko")]) === "Kyoko");
   ok("オフラインでは 端末の 中の 声", best([v("Google 日本語", "", false), v("Kyoko")], false) === "Kyoko");
+}
+
+/* ---------- 録音した 声 ---------- */
+section("録音した 声（voice/・js/voice-index.js）");
+{
+  const clips = new Function(read("js/voice-index.js") + "; return VOICE_CLIPS;")();
+  const files = fs.readdirSync(path.join(root, "voice"));
+  ok(`一覧と ファイルが ぴったり 合う（${clips.size}文）`, files.length === clips.size && files.every((f) => clips.has(f.replace(/\.mp3$/, ""))));
+  ok("空や こわれた 録音が ない（MP3の はじまりの しるし）", files.every((f) => { const b = fs.readFileSync(path.join(root, "voice", f)); return b.length > 500 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0; }));
+  const need = ["正解！", "この言葉の読みは？", "3たす5は、いくつ？", "正しい答えは、やま。"];
+  ok("よく 読む 文に 録音が ある", need.every((t) => clips.has(S.voiceKey(t))), show(need.filter((t) => !clips.has(S.voiceKey(t)))));
 }
 
 /* ---------- 8. 書き順チェック ---------- */
