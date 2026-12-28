@@ -39,6 +39,28 @@ def reading(t):
     return t
 
 
+def query(syn, t):
+    """わかちがきの 空白と「」は 長い 間に なるので つめる。空白は、とっても 読みが かわらない ときだけ とる"""
+    q = syn.create_audio_query(t, STYLE)
+    kana = lambda x: "".join(m.text for a in x.accent_phrases for m in a.moras)
+    parts, pos = t.split(" "), 1
+    while pos < len(parts):          # 空白を 1つずつ ためす
+        c = parts[:pos - 1] + [parts[pos - 1] + parts[pos]] + parts[pos + 1:]
+        q2 = syn.create_audio_query(" ".join(c), STYLE)
+        if kana(q2) == kana(q):
+            parts, q = c, q2
+        else:
+            pos += 1
+    if "「" in t:
+        for a in q.accent_phrases:
+            if a.pause_mora:
+                if isinstance(a.pause_mora, dict):   # voicevox_core 0.16.0 では ここだけ dict で かえる
+                    a.pause_mora["vowel_length"] *= 0.4
+                else:
+                    a.pause_mora.vowel_length *= 0.4
+    return q
+
+
 def index(texts):
     keys = {x["key"] for x in texts}
     have = {f[:-4] for f in os.listdir(OUT) if f.endswith(".mp3")}
@@ -68,7 +90,7 @@ def main():
         if os.path.exists(path):
             continue
         t = reading(x["text"])
-        q = syn.create_audio_query(t, STYLE)
+        q = query(syn, t)
         q.speed_scale = 1.0
         q.pre_phoneme_length = 0.05
         q.post_phoneme_length = 0.3 if re.search(r"[。！？!?]」?$", t) else 0.12
