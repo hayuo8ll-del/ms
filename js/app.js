@@ -18,7 +18,8 @@ function freshProfile() {
     owned: { avatars: ["kid"], themes: ["orange"] },
     avatar: "kid",
     theme: "orange",
-    settings: { sound: true, speak: null, perRound: QUESTIONS_PER_ROUND, attackTime: 60, difficulty: "normal", voiceURI: null, dailyGoal: 3, rate: null, praise: true, strokeCheck: true },
+    settings: { sound: true, speak: null, perRound: QUESTIONS_PER_ROUND, attackTime: 60, difficulty: "normal", voiceURI: null, dailyGoal: 3, rate: null, praise: true, strokeCheck: true, winter: true },
+    winter: null,       // 冬休みモード { id: 年, days: [スタンプの 日] }
     bestAttack: 0,      // タイムアタックの最高正解数
     goalDate: null,     // さいごに「きょうの めあて」を たっせいした日
     goalDays: 0,        // めあてを たっせいした 日数（のべ）
@@ -38,6 +39,7 @@ function migrate(p, grade) {
   if (p.settings.rate === undefined) p.settings.rate = null;       // null = 学年の おすすめ（1年 ゆっくり）
   if (p.settings.praise === undefined) p.settings.praise = true;
   if (p.settings.strokeCheck === undefined) p.settings.strokeCheck = true;
+  if (p.settings.winter === undefined) p.settings.winter = true;
   for (const w of p.wrong) migrateReview(w, todayStr());   // 旧「2回正かい」方式 → 間隔反復（js/srs.js）
   if (!p.owned) p.owned = { avatars: ["kid"], themes: ["orange"] };
   if (!p.owned.avatars) p.owned.avatars = ["kid"];
@@ -98,6 +100,8 @@ const AREA_RULES = [
   [/cm³/g, "りっぽうセンチメートル"], [/m³/g, "りっぽうメートル"],
 ];
 const READ_RULES = [
+  // ことばの 式（速さ × 時間）は、記号の 前後で すこし 間を とる
+  [/([^\d\s])\s*([+×÷−])\s*(?=[^\d\s])/g, (m, a, op) => `${a}、${{ "+": "たす", "×": "かける", "÷": "わる", "−": "ひく" }[op]}、`],
   // 記号（比は ÷ より 先に 見るが、数字どうしに はさまれた ものだけ）
   [/(\d)\s*[:：]\s*(\d)/g, "$1たい$2"],
   [/\s*\+\s*/g, " たす "], [/\s*×\s*/g, " かける "], [/\s*÷\s*/g, " わる "],
@@ -135,23 +139,26 @@ function fixReading(t) {
   for (const [re, r] of READ_FIX_NUM) t = t.replace(re, r);
   return t;
 }
-function toReadable(q) {
+/* plain = true：かいせつ など、答えを ふせずに そのまま 読む */
+function toReadable(q, plain) {
   let body = q.q || "";
   // 「よみ／読み」を答える問題は 答えを 先に 言わない：さいしょの「」だけ ふせて、
   // 2つめ以降は 「その中の 字」（例:「団結」の「団」…）。かっこ内の 読みがなも ふせる。
-  if (/よみ|読み/.test(body)) {
+  if (!plain && /よみ|読み/.test(body)) {
     let i = 0;
     body = body.replace(/「[^」]*」/g, () => (i++ === 0 ? "この ことば" : " その 字 "));
     body = body.replace(/[（(][^）)]*[）)]/g, "");
   }
   // 見出しの（cm²）（LCM）などの 単位・記号だけの かっこは 読まない
   let head = (q.prompt || "").replace(/[（(][A-Za-z0-9²³%・\s]+[）)]/g, "").trim();
+  // 「3 + 5 =」で 終わる 式は「…は、いくつ？」と きく
+  body = body.replace(/\s*[=＝]\s*$/, " は、いくつ？");
   let t = fixReading((head ? head + "。 " : "") + body);
   t = t.replace(/(\d+)\/(\d+)/g, "$2ぶんの$1");                    // 分数
   for (const [re, rep] of AREA_RULES) t = t.replace(re, rep);      // cm² など（英字置換より先）
   t = t.replace(/[A-Za-z]+/g, w => UNIT_WORDS[w] || w);            // 単位記号（かたまり一致のみ）
   for (const [re, rep] of READ_RULES) t = t.replace(re, rep);
-  return t.replace(/\s+/g, " ").trim();
+  return naturalText(t);   // 漢字に もどす・空白を けす（js/speech.js）
 }
 /* 日本語と英語の かたまりに 分ける（英単語を 日本語ボイスで 読ませない ため）。
    記号だけの きれはしは 前後の 日本語に くっつけて、ぶつ切りに ならないように する。 */
@@ -177,30 +184,19 @@ function jaVoices() {
   if (!("speechSynthesis" in window)) return [];
   return speechSynthesis.getVoices().filter(v => /^ja(\b|-|_)/i.test(v.lang) || /japan|日本語/i.test(v.name));
 }
-// 端末に入っている高品質ボイスの名前（Siriに近い自然なもの）を優先
-const PREFERRED_VOICES = [
-  "Siri", "Google 日本語", "Kyoko (Enhanced)", "Kyoko (Premium)", "O-ren (Enhanced)", "O-ren (Premium)",
-  "O-ren", "Kyoko", "Otoya", "Microsoft Nanami", "Nanami", "Microsoft Ayumi", "Ayumi", "Microsoft Keita", "Sayaka", "Hattori",
-];
-// Siri系・高品質（拡張/プレミアム/ニューラル）ボイスかどうか
-function isNaturalVoice(v) {
-  return /Siri|Enhanced|Premium|Neural|Google 日本語|Nanami|O-?ren|Kyoko/i.test(v.name);
-}
+const onLine = () => navigator.onLine !== false;
+// 高品質（拡張・プレミアム・ニューラル）ボイスかどうか。点数の つけかたは js/speech.js の voiceScore
+function isNaturalVoice(v) { return voiceScore(v, true) >= 70; }
 // おすすめ順（自然な声を先頭）に並べた日本語ボイス
 function jaVoicesRanked() {
-  const rank = v => {
-    const i = PREFERRED_VOICES.findIndex(n => v.name.includes(n));
-    return i === -1 ? 999 : i;
-  };
-  return jaVoices().slice().sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  return jaVoices().slice().sort((a, b) => voiceScore(b, onLine()) - voiceScore(a, onLine()) || a.name.localeCompare(b.name));
 }
 function chooseVoice() {
-  const list = jaVoices();
-  if (!list.length) return null;
+  const list = jaVoicesRanked();
   const sel = prof().settings.voiceURI;
-  if (sel) { const v = list.find(x => x.voiceURI === sel); if (v) return v; }
-  for (const name of PREFERRED_VOICES) { const v = list.find(x => x.name.includes(name)); if (v) return v; }
-  return list.find(v => v.localService) || list[0];  // 端末内→先頭
+  const v = sel && list.find(x => x.voiceURI === sel);
+  if (v && (onLine() || v.localService !== false)) return v;
+  return list[0] || null;
 }
 /* 英語ボイス（英単語の 問題を 日本語ボイスで 読ませない ため） */
 function enVoice() {
@@ -214,35 +210,47 @@ function enVoice() {
 }
 /* 日本語と英語が まざった 文を、それぞれの ボイスで 順に 読む */
 /* よむ はやさ（保護者メニューで えらぶ。未設定なら 1年＝ゆっくり、5年＝ふつう） */
-const RATES = { slow: 0.8, normal: 0.95, fast: 1.12 };
+const RATES = { slow: 0.88, normal: 1, fast: 1.15 };   // おそすぎると 音が のびて ふしぜんに きこえる
 const RATE_LABEL = { slow: "ゆっくり", normal: "ふつう", fast: "はやい" };
 function rateKey() { return prof().settings.rate || (state.grade === "g1" ? "slow" : "normal"); }
+let _speakId = 0, _utts = [];   // _utts：読んでいる 途中で 捨てられて 声が 切れるのを ふせぐ
 function speak(text, force, slow) {
   if (!force && !prof().settings.speak) return;
+  if (!("speechSynthesis" in window) || !text) return;
+  const id = ++_speakId;
+  try { speechSynthesis.cancel(); } catch (e) {}
+  const go = () => { if (id === _speakId) speakNow(text, slow); };
+  // 起動して すぐは ボイス一覧が まだ 空の ことが ある。標準の 声で 読んでしまわない よう 少しだけ まつ
+  if (jaVoices().length) go(); else setTimeout(go, 250);
+}
+function speakNow(text, slow) {
   try {
-    if (!("speechSynthesis" in window) || !text) return;
-    speechSynthesis.cancel();
     const ja = chooseVoice(), en = enVoice();
-    const rate = RATES[rateKey()] * (slow ? 0.72 : 1);   // 🐢 は さらに ゆっくり
+    const rate = RATES[rateKey()] * (slow ? 0.78 : 1);   // 🐢 は さらに ゆっくり
+    _utts = [];
     for (const seg of splitSpeech(text)) {
-      const u = new SpeechSynthesisUtterance(seg.text);
-      const v = seg.en ? en : ja;
-      u.lang = seg.en ? (en ? en.lang : "en-US") : (ja ? ja.lang : "ja-JP");
-      u.rate = seg.en ? Math.min(slow ? 0.7 : 1.05, rate + 0.03) : rate;
-      u.pitch = 1.0;
-      // ボイス代入に 失敗しても 読み上げ自体は 続ける
-      if (v) { try { u.voice = v; } catch (e) {} }
-      speechSynthesis.speak(u);
+      // 日本語は 1文ずつ わたす：文の おわりで 自然な 間が でき、長い 文が 途中で 切れない
+      for (const part of seg.en ? [seg.text] : speechSentences(naturalText(seg.text))) {
+        const u = new SpeechSynthesisUtterance(part);
+        const v = seg.en ? en : ja, tone = seg.en ? { rate: 1, pitch: 1 } : speechTone(part);
+        u.lang = v ? v.lang : seg.en ? "en-US" : "ja-JP";
+        u.rate = seg.en ? Math.min(slow ? 0.7 : 1, rate) : rate * tone.rate;
+        u.pitch = tone.pitch;
+        // ボイス代入に 失敗しても 読み上げ自体は 続ける
+        if (v) { try { u.voice = v; } catch (e) {} }
+        _utts.push(u);
+        speechSynthesis.speak(u);
+      }
     }
   } catch (e) {}
 }
-/* ほめことば・はげまし（毎回 ちがう ことばに する） */
-const PRAISE_OK = ["せいかい！", "すごい！", "やったね！", "よく できたね！", "その ちょうし！", "かんぺき！", "いいね！"];
-const PRAISE_NG = ["おしい！", "だいじょうぶ！", "ドンマイ！", "もう すこし！"];
+/* ほめことば・はげまし（毎回 ちがう ことばに する）。声に 出す だけ なので ふつうの 漢字まじりで 書く */
+const PRAISE_OK = ["正解！", "すごい！", "やったね！", "よくできたね！", "その調子！", "完ぺき！", "いいね！", "ばっちり！", "さすがだね！"];
+const PRAISE_NG = ["惜しい！", "大丈夫だよ！", "ドンマイ！", "もう少しだったね！"];
 function pickOne(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function praiseOn() { return prof().settings.praise !== false; }
 /* 選択肢の ことばを 読める 形に する（記号・単位・英語も なおす） */
-function choiceReadable(c) { return toReadable({ q: String(c) }); }
+function choiceReadable(c) { return toReadable({ q: String(c) }, true); }
 // ボイス一覧は非同期で読み込まれるため、変化時に確保しておく
 if ("speechSynthesis" in window) {
   speechSynthesis.getVoices();
@@ -357,6 +365,10 @@ function checkBadges(roundResult) {
   if ((p.goalDays || 0) >= 1) grant("goal1");
   if ((p.goalDays || 0) >= 10) grant("goal10");
   if (p.bestAttack >= 15) grant("speed");
+  const wn = p.winter ? p.winter.days.length : 0;
+  if (wn >= 1) grant("winter1");
+  if (wn >= 7) grant("winter7");
+  if (wn >= 14) grant("winter14");
   return earned;
 }
 
@@ -415,8 +427,19 @@ function showHome() {
       <span class="desc">${s.desc}</span>
     </button>`).join("");
 
+  const season = winterNow(), wrec = season && winterRec(season);
+  const wdone = season && wrec.days.includes(todayStr());
+  const winterCard = season ? `
+    <button class="winter-card" id="winterBtn">
+      <span class="w-emoji">⛄</span>
+      <span class="w-text"><span class="w-name">冬休みモード</span>
+        <span class="w-sub">${wdone ? "きょうは クリア！" : "きょうの ミッションへ"}・スタンプ ${wrec.days.length}こ</span></span>
+      <span class="w-go">${wdone ? "✅" : "▶"}</span>
+    </button>` : "";
+
   const hour = new Date().getHours();
-  const hello = hour < 11 ? "おはよう！" : hour < 18 ? "こんにちは！" : "こんばんは！";
+  const newYear = /-1-[1-3]$/.test(todayStr());
+  const hello = newYear ? "あけまして おめでとう！" : hour < 11 ? "おはよう！" : hour < 18 ? "こんにちは！" : "こんばんは！";
   const streakMsg = p.streak > 0 ? `🔥 ${p.streak}日れんぞく つづいてるよ` : "きょうから はじめよう";
   const due = dueCount(), nextIn = nextDueIn(p.wrong, todayStr());
   const reviewTile = due > 0 ? `
@@ -452,6 +475,7 @@ function showHome() {
         <div class="hero-sub">${streakMsg}</div>
       </div>
     </div>
+    ${winterCard}
     ${goalCard}
     <div class="diff-select">
       <span class="diff-label">むずかしさ</span>
@@ -486,6 +510,7 @@ function showHome() {
   screen().querySelectorAll("[data-diff]").forEach(b =>
     b.onclick = () => { prof().settings.difficulty = b.dataset.diff; saveState(); showHome(); });
   if (rec) document.getElementById("recBtn").onclick = () => startRound(rec.id);
+  if (season) document.getElementById("winterBtn").onclick = showWinter;
   document.getElementById("attackBtn").onclick = showAttackMenu;
   document.getElementById("writeBtn").onclick = showWritingMenu;
   document.getElementById("badgeBtn").onclick = showBadges;
@@ -528,6 +553,7 @@ function drawFromBank(grade, subject, n) {
 
 function startRound(subject) {
   clearAttackTimer();
+  if (subject === "winter" || subject === "winterquiz") { startWinter(subject); return; }
   const n = prof().settings.perRound || QUESTIONS_PER_ROUND;
   let questions;
   if (subject === "math") {
@@ -538,6 +564,76 @@ function startRound(subject) {
   round = { subject, questions, idx: 0, correct: 0, current: "", locked: false, review: false };
   showQuestion();
 }
+/* ========== 冬休みモード（問題と きせつの 計算は js/winter.js） ========== */
+function winterNow() { return prof().settings.winter === false ? null : winterSeason(todayStr()); }
+function winterRec(season) { return winterRecord(prof().winter, season); }
+function drawWinter(n) {
+  const bank = WINTER_BANK[state.grade], key = state.grade + ":winter";
+  const recent = _recent[key] || (_recent[key] = []);
+  const out = shuffle(bank.filter(x => !recent.includes(x.q))).slice(0, n);
+  for (const x of out) recent.push(x.q);
+  while (recent.length > bank.length - 12) recent.shift();   // 1回 さいだい 10問 なので いつも 足りる
+  return out.map(({ s, ...x }) => ({ ...x, input: "choice", subject: s }));
+}
+/* ミッション（10問）：冬の もんだい 3 ＋ 冬の 文しょうだい 1 ＋ 算数 2 ＋ 4教科の おさらい 4。
+   きょう ふくしゅうする にがてが あれば、おさらいの うち 2問までを にがてに いれかえる。 */
+function startWinter(kind) {
+  const g = state.grade;
+  let questions;
+  if (kind === "winterquiz") questions = drawWinter(10);
+  else {
+    const due = dueList(prof().wrong, todayStr()).slice(0, 2).map(w => ({ ...w }));
+    const bank = s => drawFromBank(g, s, 1).map(x => ({ ...x, input: "choice", subject: s }));
+    const recap = ["kokugo", "other", "english", "kokugo"].slice(0, 4 - due.length).flatMap(bank);
+    const math = generateMathSet(g, 2, difficulty()).map(q => ({ ...q, subject: "math" }));
+    const seen = new Set();
+    questions = shuffle([...drawWinter(3), ...winterMath(g, 1, difficulty()), ...math, ...due, ...recap]
+      .filter(q => { const k = wrongKey({ subject: q.subject, q: (q.q || "") + (q.svg || ""), answer: q.answer }); if (seen.has(k)) return false; seen.add(k); return true; }));
+  }
+  round = { subject: kind, mixed: true, questions, idx: 0, correct: 0, current: "", locked: false, review: false };
+  showQuestion();
+}
+/* ミッションを おえたら スタンプ。もらえた ときは { stamped, count, bonus } */
+function finishWinter() {
+  const season = winterNow();
+  if (!season || round.subject !== "winter") return null;
+  const p = prof();
+  p.winter = winterRec(season);
+  const r = winterStamp(p.winter, todayStr());
+  p.coins += r.bonus;
+  return r;
+}
+function showWinter() {
+  clearAttackTimer();
+  const season = winterNow();
+  if (!season) { showHome(); return; }
+  const rec = winterRec(season), n = rec.days.length, done = rec.days.includes(todayStr()), next = winterNext(n);
+  const cells = Array.from({ length: WINTER_STAMPS }, (_, i) => {
+    const gift = WINTER_REWARDS[i + 1];
+    return `<div class="w-cell ${i < n ? "on" : ""} ${gift ? "gift" : ""}"><span>${i < n ? "⛄" : gift ? "🎁" : i + 1}</span>${gift ? `<small>${gift}🪙</small>` : ""}</div>`;
+  }).join("");
+  const kakizome = WRITING_SETS[state.grade].find(s => s.winter);
+  render(`
+    <h1 class="title">冬休みモード ⛄</h1>
+    <p class="subtitle">1日 1回の ミッションで スタンプを あつめよう！<br>おやすみした 日が あっても、スタンプは へらないよ</p>
+    <button class="big-btn blue" id="winterGo">${done ? "❄️ もう1回 ミッション" : "❄️ きょうの ミッション（10問）"}</button>
+    <div class="panel winter-panel">
+      <h3>スタンプカード　${n}こ</h3>
+      <div class="w-card" role="img" aria-label="スタンプ ${n}こ">${cells}</div>
+      <div class="hint">${done ? "✅ きょうの スタンプは もらったよ。" : ""}${next ? `あと ${next.left}こで ${next.coins}🪙 の ごほうび！` : "🎉 ごほうびを ぜんぶ もらったよ！"}</div>
+    </div>
+    <div class="tile-row">
+      <button class="tile" id="winterQuiz"><span class="t-emoji">🎍</span><span><span class="t-name">冬の クイズ</span><span class="t-sub">お正月・冬の しぜん</span></span></button>
+      ${kakizome ? `<button class="tile" id="winterWrite"><span class="t-emoji">🖌️</span><span><span class="t-name">かきぞめ</span><span class="t-sub">${kakizome.chars.length}文字・書き順つき</span></span></button>` : ""}
+    </div>
+    <button class="big-btn ghost" id="backBtn" style="margin-top:16px">ホームに もどる</button>
+  `);
+  document.getElementById("winterGo").onclick = () => startRound("winter");
+  document.getElementById("winterQuiz").onclick = () => startRound("winterquiz");
+  if (kakizome) document.getElementById("winterWrite").onclick = () => startWriting(kakizome.id);
+  document.getElementById("backBtn").onclick = showHome;
+}
+
 /* onlyDue = true：きょう 予定の 問題（ふるい じゅん）。false：予定に かかわらず れんしゅう（予定は すすまない） */
 function startReview(onlyDue = true) {
   clearAttackTimer();
@@ -666,6 +762,8 @@ function finishTimeAttack() {
 function subjectName(id) {
   if (id === "review") return "ふくしゅう";
   if (id === "mix") return "ミックス";
+  if (id === "winter") return "冬休みミッション";
+  if (id === "winterquiz") return "冬の クイズ";
   return (SUBJECTS[state.grade].find(s => s.id === id) || {}).name || id;
 }
 
@@ -1066,7 +1164,7 @@ function finishQuestion(ok, given) {
   if (round.ended) return;
   const q = round.questions[round.idx];
   const p = prof();
-  const subj = round.timed ? (q.subject || round.subject) : (round.review ? q.subject : round.subject);
+  const subj = round.timed ? (q.subject || round.subject) : (round.review || round.mixed ? q.subject : round.subject);
   const fb = document.getElementById("feedback");
 
   if (ok) {
@@ -1079,7 +1177,7 @@ function finishQuestion(ok, given) {
       const r = hitWrong(subj, q);
       if (r && r.cleared) { p.reviewCleared++; fb.textContent += "　🩹 にがて こくふく！"; }
       else if (r && r.advanced) fb.textContent += `　📅 つぎは ${dayWord(r.days)} ふくしゅう`;
-      if (praiseOn()) speak(r && r.cleared ? "やったね！ にがて こくふく！" : pickOne(PRAISE_OK), true);
+      if (praiseOn()) speak(r && r.cleared ? "やったね！苦手をこくふくしたよ！" : pickOne(PRAISE_OK), true);
     }
   } else {
     if (round.timed) round.combo = 0;
@@ -1196,7 +1294,7 @@ function showExplain(q, given, subj, onNext) {
   box.scrollIntoView({ block: "nearest", behavior: "smooth" });
   // かいせつも 記号・単位を なおしてから 読む（生のままだと「＝」「cm²」が 読めない）
   const cheer = praiseOn() ? pickOne(PRAISE_NG) + " " : "";
-  const readable = toReadable({ q: `${cheer}こたえは、${q.answer}。${hint ? hint : ""}${why}` });
+  const readable = toReadable({ q: `${cheer}正しい答えは、${q.answer}。${hint ? hint : ""}${why}` }, true);
   document.getElementById("whySpeak").onclick = () => speak(readable, true);
   const nextBtn = document.getElementById("whyNext");
   if (nextBtn) nextBtn.onclick = onNext;
@@ -1209,7 +1307,7 @@ function showExplain(q, given, subj, onNext) {
   // よみあげ設定が オンなら かいせつも 読む。オフでも ほめことば設定が オンなら ひとこと はげます
   if (!round.timed) {
     if (prof().settings.speak) speak(readable);
-    else if (cheer) speak(cheer + "かいせつを 読んで みよう。", true);
+    else if (cheer) speak(cheer + "解説を読んでみよう。", true);
   }
 }
 
@@ -1249,6 +1347,7 @@ function finishRound() {
   p.log.push({ date: today, subject: round.subject, correct: round.correct, total: round.questions.length });
   if (p.log.length > 400) p.log = p.log.slice(-400);
   const goalNow = checkGoal();
+  const winter = finishWinter();
 
   const newBadges = checkBadges({ correct: round.correct, total: round.questions.length });
   saveState(); refreshTop();
@@ -1286,6 +1385,7 @@ function finishRound() {
         <div class="score">${round.correct} / ${round.questions.length} 問せいかい</div>
         <div class="reward">コインを <b>${gained}🪙</b> ゲット！${perfect ? "<br>（ぜんもん正かいボーナス +20）" : ""}</div>
       </div>
+      ${winter && winter.stamped ? `<div class="badge-pop">⛄ 冬休みスタンプ ${winter.count}こめ！${winter.bonus ? `<br>🎁 ごほうび +${winter.bonus}🪙` : ""}</div>` : ""}
       ${goalNote}
       ${reviewNote}
       ${badgeHtml}
@@ -1293,13 +1393,14 @@ function finishRound() {
       ${againDisabled
         ? `<div class="badge-pop">🎉 にがてを ぜんぶ こくふく！</div>`
         : `<button class="big-btn green" id="againBtn">${againLabel}</button>`}
+      ${round.mixed && winterNow() ? `<button class="big-btn blue" id="winterBack">⛄ スタンプカードを 見る</button>` : ""}
       <button class="big-btn blue" id="otherBtn">ホームに もどる</button>
     </div>
   `);
   animateRing();
   if (praiseOn()) {
-    const msg = perfect ? "ぜんもん せいかい！ すごいね！" : goalNow ? "きょうの めあて、たっせい！ よく がんばったね！"
-      : rate >= 0.6 ? "よく がんばったね！" : "おつかれさま！ つぎは もっと できるよ。";
+    const msg = winter && winter.stamped ? "冬休みミッション、クリア！よく頑張ったね！" : perfect ? "全問正解！すごいね！" : goalNow ? "今日のめあて、達成！よく頑張ったね！"
+      : rate >= 0.6 ? "よく頑張ったね！" : "お疲れさま！次はもっとできるよ。";
     setTimeout(() => speak(msg, true), 300);
   }
   const setDiff = d => { prof().settings.difficulty = d; saveState(); startRound(round.subject); };
@@ -1307,6 +1408,7 @@ function finishRound() {
   if (document.getElementById("diffDown")) document.getElementById("diffDown").onclick = () => setDiff(order[di - 1]);
   if (!againDisabled) document.getElementById("againBtn").onclick = () => round.review ? startReview(dueLeft > 0) : startRound(round.subject);
   document.getElementById("otherBtn").onclick = showHome;
+  if (document.getElementById("winterBack")) document.getElementById("winterBack").onclick = showWinter;
 }
 
 /* ========== 画面：バッジ ========== */
@@ -1400,7 +1502,7 @@ function useItem(kind, id) {
 
 /* ========== 画面：かきとり（手書きなぞり練習） ========== */
 function showWritingMenu() {
-  const sets = WRITING_SETS[state.grade];
+  const sets = WRITING_SETS[state.grade].filter(s => !s.winter || winterNow());   // かきぞめは 冬だけ
   const cards = sets.map(s => `
     <button class="card" data-set="${s.id}">
       <span class="emoji">${s.emoji}</span>
@@ -1628,7 +1730,7 @@ function padFinishStroke(s, cancelled) {
     pad.strokes.push(s); pad.k++;
     padDraw();
     writeStatus("ok");
-    if (pad.k >= pad.refs.length) { beep("ok"); if (praiseOn()) speak(pad.miss === 0 ? "書き順 ぴったり！" : "ぜんぶ かけたね！", true); }
+    if (pad.k >= pad.refs.length) { beep("ok"); if (praiseOn()) speak(pad.miss === 0 ? "書き順、ぴったり！" : "全部書けたね！", true); }
     return;
   }
   // まちがい：赤で 見せてから 消し、正しい 画を 光らせる
@@ -1801,6 +1903,13 @@ function showParent() {
         </select>
       </div>
       <div class="setting-row">
+        <span>冬休みモード（12/20〜1/20 に 表示）</span>
+        <select id="winterMode">
+          <option value="on" ${p.settings.winter !== false ? "selected" : ""}>出す</option>
+          <option value="off" ${p.settings.winter === false ? "selected" : ""}>出さない</option>
+        </select>
+      </div>
+      <div class="setting-row">
         <span>1回の問題数</span>
         <select id="perRound">
           ${[5, 10, 15, 20].map(n => `<option value="${n}" ${p.settings.perRound === n ? "selected" : ""}>${n}問</option>`).join("")}
@@ -1852,6 +1961,7 @@ function showParent() {
       </div>
       <div class="hint">
         いま えらべる 日本語ボイス：<b>${jaVoices().length}こ</b>${jaVoicesRanked().some(isNaturalVoice) ? "（自然な声あり ✅）" : ""}<br>
+        いまの こえ：<b>${chooseVoice() ? chooseVoice().name : "この端末の 標準"}</b>${chooseVoice() && !isNaturalVoice(chooseVoice()) ? "（かんい版。下の 方法で 高品質版を 入れると、ぐっと 自然に なります）" : ""}<br>
         <b>Siriのような 自然な声にするには（iPhone/iPad）：</b>
         「設定」→「アクセシビリティ」→「読み上げコンテンツ」→「声」→「日本語」で
         <b>Kyoko や O-ren の『拡張』版</b>をダウンロードすると、この一覧に出て えらべます。
@@ -1880,19 +1990,20 @@ function showParent() {
 
   document.getElementById("difficulty").onchange = e => { p.settings.difficulty = e.target.value; saveState(); };
   document.getElementById("dailyGoal").onchange = e => { p.settings.dailyGoal = +e.target.value; saveState(); };
+  document.getElementById("winterMode").onchange = e => { p.settings.winter = e.target.value === "on"; saveState(); };
   document.getElementById("exportBtn").onclick = exportBackup;
   document.getElementById("importFile").onchange = e => { const f = e.target.files && e.target.files[0]; if (f) importBackup(f); e.target.value = ""; };
   document.getElementById("perRound").onchange = e => { p.settings.perRound = +e.target.value; saveState(); };
   document.getElementById("sound").onchange = e => { p.settings.sound = e.target.value === "on"; saveState(); };
   document.getElementById("speak").onchange = e => {
     p.settings.speak = e.target.value === "on"; saveState();
-    if (p.settings.speak) speak("よみあげを おんに しました", true);
+    if (p.settings.speak) speak("読み上げをオンにしました。", true);
   };
-  document.getElementById("rate").onchange = e => { p.settings.rate = e.target.value; saveState(); speak("この はやさで よみあげます。", true); };
+  document.getElementById("rate").onchange = e => { p.settings.rate = e.target.value; saveState(); speak("この速さで読み上げます。", true); };
   document.getElementById("praise").onchange = e => { p.settings.praise = e.target.value === "on"; saveState(); if (p.settings.praise) speak(pickOne(PRAISE_OK), true); };
   document.getElementById("attackTime").onchange = e => { p.settings.attackTime = +e.target.value; saveState(); };
-  document.getElementById("voice").onchange = e => { p.settings.voiceURI = e.target.value || null; saveState(); speak("こんにちは。この こえで よみあげます。", true); };
-  document.getElementById("voiceTest").onclick = () => speak("こんにちは。いっしょに べんきょう しましょう。", true);
+  document.getElementById("voice").onchange = e => { p.settings.voiceURI = e.target.value || null; saveState(); speak("こんにちは。この声で読み上げます。", true); };
+  document.getElementById("voiceTest").onclick = () => speak("こんにちは！今日も一緒に勉強しようね。3たす5は、いくつ？", true);
   document.getElementById("resetBtn").onclick = () => {
     if (confirm("この学年の コイン・バッジ・きろく・アイテムを ぜんぶ けしますか？")) {
       state.profiles[state.grade] = freshProfile();

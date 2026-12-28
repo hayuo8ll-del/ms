@@ -13,10 +13,12 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
 const S = new Function(
-  [read("js/data.js"), read("js/generators.js"), read("js/strokes.js"), read("js/srs.js"), read("js/strokecheck.js")].join("\n;\n") +
+  [read("js/data.js"), read("js/generators.js"), read("js/strokes.js"), read("js/srs.js"), read("js/strokecheck.js"), read("js/winter.js"), read("js/speech.js")].join("\n;\n") +
   "\n; return { DATA, BADGES, SUBJECTS, SHOP, WRITING_SETS, WHY, STROKES, mathG1, mathG5, generateMathSet, generateSimilar, mathWhy, mathMistake," +
   " REVIEW_GAPS, dateKey, daysBetween, addDays, isDue, reviewWrong, reviewCorrect, reviewLeft, dueList, nextDueIn, migrateReview," +
-  " svgPathPoints, resampleStroke, strokeRefs, judgeStroke, strokeShift };"
+  " svgPathPoints, resampleStroke, strokeRefs, judgeStroke, strokeShift," +
+  " winterSeason, winterRecord, winterStamp, winterNext, WINTER_REWARDS, WINTER_STAMPS, WINTER_BANK, WINTER_MATH, winterMath," +
+  " naturalText, speechSentences, speechTone, voiceScore };"
 )();
 
 let failed = 0, passed = 0;
@@ -260,6 +262,67 @@ section("7. オフライン用ファイル一覧（sw.js）");
   const refs = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|webmanifest|svg|png))"/g)].map((m) => m[1]);
   const notCached = refs.filter((r) => !assets.includes(r));
   ok("index.html が 読みこむ ファイルは ぜんぶ ASSETS に ある", notCached.length === 0, show(notCached));
+}
+
+/* ---------- 冬休みモード ---------- */
+section("冬休みモード（js/winter.js）");
+{
+  const id = (d) => (S.winterSeason(d) || {}).id;
+  ok("12/20〜1/20 だけ。年を またいでも おなじ 冬", id("2026-12-19") === undefined && id("2026-12-20") === 2026 && id("2027-1-20") === 2026 && id("2027-1-21") === undefined);
+  const rec = S.winterRecord(null, { id: 2026 });
+  const a = S.winterStamp(rec, "2026-12-28"), b = S.winterStamp(rec, "2026-12-28");
+  ok("スタンプは 1日1こ", a.stamped && a.count === 1 && !b.stamped && b.count === 1);
+  S.winterStamp(rec, "2026-12-31");
+  ok("日が あいても へらず、3こめで ごほうび（1回だけ）", S.winterStamp(rec, "2027-1-2").bonus === 30 && S.winterStamp(rec, "2027-1-2").bonus === 0);
+  ok("つぎの 冬は まっさらから、おなじ 冬は つづきから", S.winterRecord(rec, { id: 2027 }).days.length === 0 && S.winterRecord(rec, { id: 2026 }) === rec);
+  ok("つぎの ごほうび", S.winterNext(3).left === 4 && S.winterNext(14) === null && Math.max(...Object.keys(S.WINTER_REWARDS)) <= S.WINTER_STAMPS);
+  const bad = [];
+  for (const g of ["g1", "g5"]) {
+    const qs = S.WINTER_BANK[g];
+    if (new Set(qs.map((x) => x.q)).size !== qs.length) bad.push(g + " おなじ 問題");
+    for (const x of qs) if (!x.why || !["kokugo", "english", "other"].includes(x.s) || x.choices.length !== 4 || new Set(x.choices).size !== 4 || !x.choices.includes(x.answer) || x.q.includes(x.answer)) bad.push(x.q);
+  }
+  ok("冬の問題：正解・4択・解説が あり、問題文に 答えが 出ていない", bad.length === 0, show(bad));
+  // 文しょうだいは 問題文の 数字から 計算しなおす
+  const solveW = (q) => {
+    const n = q.match(/[0-9]+(?:\.[0-9]+)?/g).map(Number);
+    if (/つぎの日/.test(q)) return n[0] + n[1];
+    if (/のこりは/.test(q)) return n[0] - n[1];
+    if (/ゆきだるま/.test(q)) return n[1] - n[3];
+    if (/みかん/.test(q)) return n[0] + n[1] + n[2];
+    if (/セール/.test(q)) return n[0] - n[0] * n[1] / 100;
+    if (/平均/.test(q)) return (n[1] + n[2] + n[3]) / 3;
+    if (/分速/.test(q)) return n[0] * n[1];
+    if (/つもり/.test(q)) return n[1] * n[2];
+    if (/お年玉/.test(q)) return n[1] / n[0] * 100;
+    return NaN;
+  };
+  const wrong = [];
+  for (const g of ["g1", "g5"]) for (const d of ["easy", "normal", "hard"]) for (let i = 0; i < 1500; i++) for (const it of S.winterMath(g, 1, d)) {
+    if (Math.abs(solveW(it.q) - Number(it.answer)) > 1e-6 || Number(it.answer) <= 0 || it.answer.length > 6 || !it.why.includes(it.answer) || /\d\.\d{4}/.test(it.why)) wrong.push(it);
+  }
+  ok("冬の 文しょうだい：検算と 合い、キーパッドで 入力できる", wrong.length === 0, show(wrong));
+}
+
+/* ---------- よみあげ ---------- */
+section("よみあげの 自然さ（js/speech.js）");
+{
+  const eq = (a, b) => ok(`「${a}」→「${b}」`, S.naturalText(a) === b, S.naturalText(a));
+  eq("この ことばの よみは？", "この言葉の読みは？");
+  eq("「ねこ」は えいごで？", "「ねこ」は英語で？");
+  eq("3 たす 5 は、いくつ？", "3たす5は、いくつ？");
+  eq("にじは いくつ あるかな", "にじは いくつ あるかな");
+  eq("なつやすみ", "なつやすみ");
+  eq("3 5", "3 5");
+  const again = [];
+  for (const g of [S.DATA.g1, S.DATA.g5]) for (const x of Object.values(g).flat()) { const t = S.naturalText(x.q); if (S.naturalText(t) !== t) again.push(x.q); }
+  ok("2回 かけても かわらない", again.length === 0, show(again));
+  ok("1文ずつに 分ける", S.speechSentences("惜しい！答えは、5。どうかな？").length === 3 && S.speechSentences("「いいね。」と言う").length === 2);
+  const v = (name, voiceURI = "", localService = true) => ({ name, voiceURI, localService });
+  const best = (l, on = true) => l.slice().sort((a, b) => S.voiceScore(b, on) - S.voiceScore(a, on))[0].name;
+  ok("かんい版より 拡張版の 声を えらぶ（日本語の 名前でも）", best([v("Kyoko"), v("Eddy (日本語)"), v("O-ren（拡張）")]) === "O-ren（拡張）");
+  ok("ロボットっぽい 声は さいご", best([v("Eddy (日本語)"), v("Kyoko")]) === "Kyoko");
+  ok("オフラインでは 端末の 中の 声", best([v("Google 日本語", "", false), v("Kyoko")], false) === "Kyoko");
 }
 
 /* ---------- 8. 書き順チェック ---------- */
