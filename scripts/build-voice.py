@@ -22,6 +22,30 @@ STYLE = 31  # No.7 読み聞かせ
 SPEED = 1.3  # 読み聞かせは ふつうの 話し方より 4わり ほど おそいので、少し はやめる
 
 
+def unit_query(syn, t):
+    """文の 途中の 部品（「5は」など）。前後に ことばを つけて 声の 高さを きめ、その 部分だけ とりだす"""
+    from voice_reading import aquestalk
+    k = aquestalk(t).rstrip("？")
+    n = len(re.split("[/、]", k))
+    pre = "サン'/タス'/" if re.match(r"[\d〔]", t) and re.search("[は。]$", t) else ""
+    post = "" if t[-1] in "。！？" else "、ゴ'ワ" if t[-1] in "、," else "/ゴ'ワ"
+    q = syn.create_audio_query_from_kana(pre + k + post + ("？" if t[-1] == "？" else ""), STYLE)
+    a = 2 if pre else 0
+    ph = q.accent_phrases[a:a + n]
+    ph[-1].pause_mora = None
+    q.accent_phrases = ph
+    return q
+
+
+def trim_delay(path):
+    """MP3 の はじめに かならず 入る 無音（2フレーム = 0.048秒）を とる。リザーバーなしなので フレーム単位で 切れる"""
+    b, p = open(path, "rb").read(), 0
+    for _ in range(2):
+        assert b[p] == 0xFF and b[p + 1] & 0xF6 == 0xF2, "MPEG2 Layer3 では ない"
+        p += 72 * 32000 // 24000 + (b[p + 2] >> 1 & 1)
+    open(path, "wb").write(b[p:])
+
+
 def index(texts):
     keys = {x["key"] for x in texts}
     have = {f[:-4] for f in os.listdir(OUT) if f.endswith(".mp3")}
@@ -51,16 +75,21 @@ def main():
         path = os.path.join(OUT, x["key"] + ".mp3")
         if os.path.exists(path):
             continue
-        t = x["text"]
-        q = syn.create_audio_query_from_kana(aquestalk(t), STYLE)
+        t, unit = x["text"], x.get("unit")
+        q = unit_query(syn, t) if unit else syn.create_audio_query_from_kana(aquestalk(t), STYLE)
         q.speed_scale = SPEED
         q.pause_length_scale = 1.0
         q.pre_phoneme_length = 0.05
         q.post_phoneme_length = 0.3 if re.search(r"[。！？!?]」?$", t) else 0.12
+        if unit:                        # 部品は すきまなく つなぐ。間は 「、」「。」の あとだけ
+            q.pre_phoneme_length = 0.03
+            q.post_phoneme_length = 0.3 if t[-1] in "。！？" else 0.3 if t[-1] == "、" else 0.17 if t[-1] == "," else 0.0
         wav = syn.synthesis(q, STYLE)
         # ヘッダーなしの CBR に すると、そのまま つなげて 1本の 音声に できる
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "-", "-ac", "1", "-ar", "24000", "-b:a", "32k", "-af", GAIN,
-                        "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", path + ".tmp"], input=wav, check=True)
+                        "-write_xing", "0", *(["-reservoir", "0"] if unit else []), "-id3v2_version", "0", "-f", "mp3", path + ".tmp"], input=wav, check=True)
+        if unit:
+            trim_delay(path + ".tmp")
         os.replace(path + ".tmp", path)
 
 

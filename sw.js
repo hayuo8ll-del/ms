@@ -1,8 +1,8 @@
 /* Service Worker：オフラインでも動かす */
-const CACHE = "natsu-study-v24";
+const CACHE = "natsu-study-v25";
 /* 録音した 声。アプリを 更新しても 消さない（activate が 消すのは natsu-study-* だけ）。
    ファイル名は 文から 決まるので、中身が かわる ことは ない。録音を 作りなおした ときだけ 番号を 上げる */
-const VOICE_CACHE = "natsu-voice-v2";
+const VOICE_CACHE = "natsu-voice-v3";
 const ASSETS = [
   "./",
   "./index.html",

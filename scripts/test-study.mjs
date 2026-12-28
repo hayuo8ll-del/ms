@@ -18,7 +18,7 @@ const S = new Function(
   " REVIEW_GAPS, dateKey, daysBetween, addDays, isDue, reviewWrong, reviewCorrect, reviewLeft, dueList, nextDueIn, migrateReview," +
   " svgPathPoints, resampleStroke, strokeRefs, judgeStroke, strokeShift," +
   " winterSeason, winterRecord, winterStamp, winterNext, WINTER_REWARDS, WINTER_STAMPS, WINTER_BANK, WINTER_MATH, winterMath," +
-  " naturalText, speechSentences, speechTone, voiceScore, voiceKey };"
+  " naturalText, speechSentences, speechTone, voiceScore, voiceKey, voiceUnits };"
 )();
 
 let failed = 0, passed = 0;
@@ -335,6 +335,13 @@ section("録音した 声（voice/・js/voice-index.js）");
   ok(`一覧と ファイルが ぴったり 合う（${clips.size}文）`, files.length === clips.size && files.every((f) => clips.has(f.replace(/\.mp3$/, ""))));
   ok("空や こわれた 録音が ない（MP3の はじまりの しるし）", files.every((f) => { const b = fs.readFileSync(path.join(root, "voice", f)); return b.length > 500 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0; }));
   const need = ["正解！", "この言葉の読みは？", "3たす5は、いくつ？", "正しい答えは、やま。"];
+  // 数字が 毎回 かわる 算数は 部品を つなぐ。読む 中身が ぬけたり ふえたり しない こと
+  const units = { "15ひく5は10、残り5を ひいて10ひく5は5。": "15ひく|5は|10、|残り|5を ひいて|10ひく|5は|5。", "725かける3は2175。": "725|かける|3は|2000|175。",
+    "正しい答えは、21.75。": "正しい答えは、|21てん|〔75〕。", "12ぶんの8ひく12ぶんの6は12ぶんの2。": "12ぶんの8ひく|12ぶんの6は|12ぶんの2。" };
+  const badU = Object.entries(units).filter(([t, u]) => S.voiceUnits(t).join("|") !== u);
+  ok("算数の 文を 部品に 分ける", !badU.length, show(badU.map(([t]) => S.voiceUnits(t))));
+  const noU = Object.values(units).join("|").split("|").filter((u) => !clips.has(S.voiceKey("+" + u)));
+  ok("部品の 録音が ある", !noU.length, show(noU));
   ok("よく 読む 文に 録音が ある", need.every((t) => clips.has(S.voiceKey(t))), show(need.filter((t) => !clips.has(S.voiceKey(t)))));
 }
 

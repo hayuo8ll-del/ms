@@ -103,6 +103,8 @@ const AREA_RULES = [
 const READ_RULES = [
   // ことばの 式（速さ × 時間）は、記号の 前後で すこし 間を とる
   [/([^\d\s])\s*([+×÷−])\s*(?=[^\d\s])/g, (m, a, op) => `${a}、${{ "+": "たす", "×": "かける", "÷": "わる", "−": "ひく" }[op]}、`],
+  // 「＋」「−」「>」のような 記号の 名前
+  [/「\s*[＋+]\s*」/g, "「たす」"], [/「\s*−\s*」/g, "「ひく」"], [/「\s*[<>=]\s*」[（(](だいなり|しょうなり|イコール)[）)]/g, "「$1」"],
   // 記号（比は ÷ より 先に 見るが、数字どうしに はさまれた ものだけ）
   [/(\d)\s*[:：]\s*(\d)/g, "$1たい$2"],
   [/\s*\+\s*/g, " たす "], [/\s*×\s*/g, " かける "], [/\s*÷\s*/g, " わる "],
@@ -154,6 +156,8 @@ function toReadable(q, plain) {
   let head = (q.prompt || "").replace(/[（(][A-Za-z0-9²³%・\s]+[）)]/g, "").trim();
   // 「3 + 5 =」で 終わる 式は「…は、いくつ？」と きく
   body = body.replace(/\s*[=＝]\s*$/, " は、いくつ？");
+  if (plain || /□に/.test(q.prompt || "")) body = body.replace(/□/g, "しかく");   // 「□に 入る」や かいせつの □ は「なに」だと 意味が かわる
+  head = head.replace(/□に/g, "しかくに");
   let t = fixReading((head ? head + "。 " : "") + body);
   t = t.replace(/(\d+)\/(\d+)/g, "$2ぶんの$1");                    // 分数
   for (const [re, rep] of AREA_RULES) t = t.replace(re, rep);      // cm² など（英字置換より先）
@@ -222,8 +226,8 @@ function speak(text, force, slow) {
   hush();
   const parts = speechParts(text), keys = recordedKeys(parts);
   if (!keys) { speakDevice(parts, slow, id); return; }
-  // 録音が 2.5秒で とどかない・オフラインで まだ 聞いた ことが ない ときは 端末の 声に する
-  Promise.race([Promise.all(keys.map(fetchClip)), new Promise(ok => setTimeout(ok, 2500))]).then(bufs => {
+  // 録音が 4秒で とどかない・オフラインで まだ 聞いた ことが ない ときは 端末の 声に する
+  Promise.race([Promise.all(keys.map(fetchClip)), new Promise(ok => setTimeout(ok, 4000))]).then(bufs => {
     if (id !== _speakId) return;
     if (bufs && bufs.every(Boolean)) playRecorded(parts, bufs, slow, id); else speakDevice(parts, slow, id);
   });
@@ -242,14 +246,19 @@ clipAudio.preservesPitch = clipAudio.webkitPreservesPitch = true;   // 速さを
 const _clips = new Map();
 function recordedKeys(parts) {
   if (prof().settings.recorded === false) return null;
-  const keys = parts.filter(x => !x.en).map(x => voiceKey(x.text));
+  const keys = parts.filter(x => !x.en).flatMap(partKeys);
   return keys.length && keys.every(k => VOICE_CLIPS.has(k)) ? keys : null;
+}
+/* 1文ぶんの 録音：文 まるごとが あれば それ、なければ 部品を つなぐ（算数は 数字が 毎回 かわるため） */
+function partKeys(part) {
+  const k = voiceKey(part.text);
+  return VOICE_CLIPS.has(k) ? [k] : voiceUnits(part.text).map(u => voiceKey("+" + u));
 }
 function fetchClip(key) {
   if (!_clips.has(key)) {
     _clips.set(key, fetch(`voice/${key}.mp3`).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)
       .then(b => { if (!b) _clips.delete(key); return b; }));
-    if (_clips.size > 150) _clips.delete(_clips.keys().next().value);
+    if (_clips.size > 400) _clips.delete(_clips.keys().next().value);
   }
   return _clips.get(key);
 }
@@ -277,8 +286,8 @@ async function playRecorded(parts, bufs, slow, id) {
       await new Promise(done => { const u = makeUtterance(parts[i], slow); u.onend = u.onerror = done; _utts = [u]; try { speechSynthesis.speak(u); } catch (e) { done(); } setTimeout(done, 6000); });
       i++; continue;
     }
-    const run = [];
-    while (i < parts.length && !parts[i].en) { run.push(bufs[n++]); i++; }
+    const run = [], from = i;
+    while (i < parts.length && !parts[i].en) { for (const k of partKeys(parts[i])) run.push(bufs[n++]); i++; }
     const url = URL.createObjectURL(new Blob(run, { type: "audio/mpeg" }));   // ヘッダーなし CBR なので つなげて 1本に できる
     try {
       const ended = new Promise((ok, ng) => { clipAudio.onended = ok; clipAudio.onerror = () => ng(new Error("clip")); });
@@ -287,7 +296,7 @@ async function playRecorded(parts, bufs, slow, id) {
       await clipAudio.play();
       await ended;
     } catch (e) {
-      if (id === _speakId) speakDevice(parts.slice(i - run.length), slow, id);
+      if (id === _speakId) speakDevice(parts.slice(from), slow, id);
       return;
     } finally { URL.revokeObjectURL(url); }
   }
@@ -325,7 +334,7 @@ const PRAISE_NG = ["惜しい！", "大丈夫だよ！", "ドンマイ！", "も
 function pickOne(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function praiseOn() { return prof().settings.praise !== false; }
 /* 選択肢の ことばを 読める 形に する（記号・単位・英語も なおす） */
-function choiceReadable(c) { return toReadable({ q: String(c) }, true); }
+function choiceReadable(c) { return c === "=" ? "イコール" : toReadable({ q: String(c) }, true); }
 // ボイス一覧は非同期で読み込まれるため、変化時に確保しておく
 if ("speechSynthesis" in window) {
   speechSynthesis.getVoices();
@@ -917,6 +926,9 @@ function showQuestion() {
   speak(toReadable(q)); // 自動よみあげ（設定オン時）
   const next = round.questions[round.idx + 1];
   if (next && prof().settings.speak) warmVoice(toReadable(next));
+  // 算数の かいせつは 部品が 多いので、まちがえた ときに すぐ 読めるよう 先に とっておく
+  const subj = q.subject || round.subject;
+  if (subj === "math" && prof().settings.speak && !round.timed) warmVoice(explainReadable("", q.answer, "", explainFor(q, subj)));
   if (praiseOn() && !round.timed && round.idx === 0) PRAISE_OK.concat(PRAISE_NG).forEach(warmVoice);
 }
 
@@ -1347,7 +1359,7 @@ function whySteps(why) {
   return `<ol class="explain-steps">${parts.map(s => `<li>${s}</li>`).join("")}</ol>`;
 }
 function explainReadable(cheer, answer, hint, why) {
-  return toReadable({ q: `${cheer}正しい答えは、${answer}。${hint || ""}${why}` }, true);
+  return toReadable({ q: `${cheer}正しい答えは、${answer === "=" ? "イコール" : answer}。${hint || ""}${why}` }, true);
 }
 function showExplain(q, given, subj, onNext) {
   const fb = document.getElementById("feedback");
@@ -2044,7 +2056,7 @@ function showParent() {
       <div class="hint">
         <b>なめらかな こえ</b>は、先に 録音した 音声です（<b>VOICEVOX:No.7</b>）。
         はじめて 読む 文は 通信が いります。1回 聞いた 文は 端末に のこり、オフラインでも 使えます。<br>
-        数字が 毎回 かわる 算数の かいせつなど、録音が ない 文と 英語は 端末の こえ（いまは ${chooseVoice() ? chooseVoice().name : "標準"}）で 読みます。
+        英語と、録音が ない 文は 端末の こえ（いまは ${chooseVoice() ? chooseVoice().name : "標準"}）で 読みます。
       </div>
       <button class="big-btn ghost" id="resetBtn" style="margin-top:16px;color:#ff5a5a">この学年のデータを けす</button>
     </div>
