@@ -1,5 +1,5 @@
 /* Service Worker：オフラインでも動かす */
-const CACHE = "natsu-study-v21";
+const CACHE = "natsu-study-v22";
 const ASSETS = [
   "./",
   "./index.html",
@@ -9,6 +9,8 @@ const ASSETS = [
   "./js/strokes.js",
   "./js/srs.js",
   "./js/strokecheck.js",
+  "./js/winter.js",
+  "./js/speech.js",
   "./js/app.js",
   "./manifest.webmanifest",
   "./icons/icon.svg",

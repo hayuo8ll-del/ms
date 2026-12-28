@@ -615,3 +615,33 @@ select, .num-input {
   .shop-grid { grid-template-columns: repeat(4, 1fr); }
   .question-card .q { font-size: var(--t-4xl); }
 }
+
+/* ===== 冬休みモード ===== */
+.winter-card {
+  width: 100%; display: flex; align-items: center; gap: var(--s3); text-align: left;
+  margin-bottom: var(--s3); padding: var(--s3) var(--s4); border: 0; border-radius: var(--r-lg);
+  font: inherit; color: #fff; cursor: pointer;
+  background:
+    radial-gradient(circle at 12% 24%, rgba(255,255,255,.75) 0 3px, transparent 4px),
+    radial-gradient(circle at 46% 14%, rgba(255,255,255,.6) 0 2px, transparent 3px),
+    radial-gradient(circle at 70% 80%, rgba(255,255,255,.6) 0 3px, transparent 4px),
+    radial-gradient(circle at 90% 22%, rgba(255,255,255,.7) 0 2px, transparent 3px),
+    linear-gradient(135deg, #1f5fa8, #2b7ec4);
+  box-shadow: 0 4px 0 #17497f, var(--shadow);
+}
+.winter-card:active { transform: translateY(4px); box-shadow: 0 0 0 #17497f; }
+.w-emoji { font-size: 42px; line-height: 1; }
+.w-text { flex: 1; min-width: 0; }
+.w-name { display: block; font-size: var(--t-xl); font-weight: 900; }
+.w-sub { display: block; font-size: var(--t-sm); margin-top: 2px; }
+.w-go { font-size: var(--t-xl); }
+.w-card { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: var(--s2) 0; }
+.w-cell {
+  aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 2px dashed var(--line); border-radius: 12px; font-weight: 800; color: var(--ink-soft);
+}
+.w-cell span { font-size: var(--t-lg); line-height: 1.1; }
+.w-cell small { font-size: 10px; white-space: nowrap; }
+.w-cell.gift { border-color: var(--orange); }
+.w-cell.on { border-style: solid; border-color: #2b7ec4; background: rgba(58,155,245,.16); }
+.winter-panel { margin-top: var(--s4); }
