@@ -358,7 +358,7 @@ function mathWhy(it) {
     const [n1, d1, n2, d2] = [+m[1], +m[2], +m[3], +m[4]];
     if (d1 === d2) return `分母は そのまま。分子どうしを たして ${n1} + ${n2} = ${n1 + n2}、つまり ${n1 + n2}/${d1}。${a === `${n1 + n2}/${d1}` ? "" : `約分して ${a}。`}`;
     const L = lcm(d1, d2);
-    return `分母を ${L} に そろえる（通分）。${n1}/${d1} = ${n1 * (L / d1)}/${L}、${n2}/${d2} = ${n2 * (L / d2)}/${L}。たして ${n1 * (L / d1) + n2 * (L / d2)}/${L} → ${a}。`;
+    return `分母を ${L} に そろえる（通分）。${n1}/${d1} = ${n1 * (L / d1)}/${L}、${n2}/${d2} = ${n2 * (L / d2)}/${L}。たして ${n1 * (L / d1) + n2 * (L / d2)}/${L}${a === `${n1 * (L / d1) + n2 * (L / d2)}/${L}` ? "" : `。約分して ${a}`}。`;
   }
   if ((m = q.match(/^(\d+)\/(\d+) - (\d+)\/(\d+) =$/))) {
     const [n1, d1, n2, d2] = [+m[1], +m[2], +m[3], +m[4]];
@@ -481,7 +481,7 @@ function mathMistake(it, given) {
     const bad = op === "+" ? `${n1 + n2}/${d1 + d2}` : null;
     if (bad && g === bad) return "分母どうしも たして しまったね。分数の たしざんは 分母を そろえて、分子だけを たすよ。";
     if (d1 === d2 && g.includes("/") && g.split("/")[1] === String(d1 * 2)) return "分母は たさないよ。分母が おなじなら、そのまま つかおう。";
-    if (d1 !== d2 && g.includes("/")) return "分母が ちがう ときは、まず 通分（分母を そろえる）してから 計算しよう。";
+    if (d1 !== d2 && g.includes("/")) return "分母が ちがう ときは、まず 通分しよう。分母を そろえてから 計算するよ。";
   }
   if (/^(\d+)\/(\d+) × (\d+) =$/.test(q) && g.includes("/")) {
     const [, n, den, k] = q.match(/^(\d+)\/(\d+) × (\d+) =$/).map(Number);
@@ -494,7 +494,7 @@ function mathMistake(it, given) {
   if (/ていへん/.test(q) && isNum && Math.abs(gn - an * 2) < 1e-9) return "「÷ 2」を わすれて いるよ。三角形は 長方形の はんぶん だね。";
   if (/へいきん/.test(q) && (m = q.match(/^([\d, ]+) の/)) && isNum) {
     const v = m[1].split(",").map(s => +s.trim()), sum = v.reduce((x, y) => x + y, 0);
-    if (gn === sum) return `それは ごうけい だね。さいごに こすう（${v.length}）で わろう。`;
+    if (gn === sum) return `それは ごうけい だね。さいごに こすうの ${v.length}で わろう。`;
   }
   if ((m = q.match(/^(\d+)の (\d+)% は？$/)) && isNum && gn === +m[1] * +m[2]) return "% は 100で わった 大きさ だよ。さいごに ÷ 100 を わすれずに。";
   if (/= □/.test(q) && isNum && an !== 0) {
